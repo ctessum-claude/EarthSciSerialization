@@ -348,6 +348,14 @@ function _lane_rewrite_index(spec::_LaneSpec, ctx, o::OpExpr, sc::_LaneScope, ru
         sh = haskey(spec.shapes, n) ? spec.shapes[n] : spec.obs_shapes[n]
         length(sh) == length(subs) || return o
         new = ASTExpr[target]
+        # In lane space the array carries the lane index on its first axis
+        # over a lane set and has extent 1 on its other lane-set axes
+        # (`_lane_scope_ranges`), whichever lane set the reading scope carries
+        # its own lane index on: the first such axis is read at the reader's
+        # lane index, the others at 1. (Reading each axis at its own loop
+        # variable reads lane 1 of an array whose first lane set is not the
+        # reader's, `w[j]` read where `i` carries the lane.)
+        dlane = findfirst(in(spec.sets), sh)
         for d in eachindex(subs)
             s = subs[d]
             if sh[d] in spec.sets
@@ -357,7 +365,7 @@ function _lane_rewrite_index(spec::_LaneSpec, ctx, o::OpExpr, sc::_LaneScope, ru
                         "along the lane set '$(sh[d])', which leaves the " *
                         (spec.kind === :cells ? "cell" : "column")
                 )
-                push!(new, s)
+                push!(new, d == dlane ? VarExpr(sc.first) : IntExpr(1))
             else
                 push!(new, _lane_rewrite(spec, ctx, s, sc, rule))
             end
