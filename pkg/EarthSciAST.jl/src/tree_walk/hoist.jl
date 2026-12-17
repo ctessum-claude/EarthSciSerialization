@@ -105,7 +105,10 @@ mutable struct _HoistCtx
     eqs::Vector{Equation}
     memo::Dict{Tuple{UInt, Vector{String}}, ASTExpr}   # (reduction, S-cell sets) → reader
     owner::Dict{String, String}                        # lifted name → the equation's LHS name
+    sets::Dict{String, Int}                            # internal interval sets minted → size
 end
+_HoistCtx(model_vars, vars, eqs, memo, owner) =
+    _HoistCtx(model_vars, vars, eqs, memo, owner, Dict{String, Int}())
 
 _hoist_scalar_reduction(e::OpExpr) = _is_faq_op(e.op) &&
     (e.output_idx === nothing || !any(x -> x isa AbstractString, e.output_idx))
@@ -460,6 +463,131 @@ function _hoist_lift_producer(
     end
 end
 
+# INDEXED ARRAY PRODUCERS are lifted too. An array `faq` read by `index`
+# anywhere in the body of an equation's array `faq` — through any operator,
+# including an `ifelse` branch, another `faq`'s body or another producer's
+# subscript — whose free names include none of the binders around it except
+# the enclosing output indices S (a strict subset of them, possibly none), is
+# one whole array per S-cell. In place it is rebuilt at every use and every
+# output cell: a discretization that writes a column's departure points as a
+# `faq` and reads them at several levels per level (ESD's scan sedimentation
+# reads one 41-point max-plus `faq` 361 times in each of four tendencies) is
+# emitted with every read unrolled into its own copy of the producer, nested
+# copies inside copies, which is a generated function of millions of nodes
+# and hundreds of thousands of locals that Julia cannot lower. Lifted, it is
+# the internal array observed
+#
+#     H[S…, o…] = P(o…)          index(P, k…)  →  index(H, S…, k…)
+#
+# filled once per call over the S-cells by the factored-observed machinery,
+# and every read of it is a gather. Producers nested in a producer are lifted
+# first (innermost first), so a producer whose copies differed only in the
+# copies of an inner producer they held becomes one too. Interning has made
+# textually identical producers one object, so each is lifted once however
+# many equations and positions read it.
+#
+# Why this one may cross a lazy operand and the nested-reduction lift may not:
+# what is lifted is a whole ARRAY, which the document defines over its whole
+# box whatever element a read selects; its body reads only the S-cell and its
+# own binders, so filling it at every S-cell evaluates terms the document
+# defines (a gather outside its array is guarded at build like any other).
+# A subscript is read where it stands. The output axes of the producer must
+# each range over a whole declared index set or an integer interval `[1, n]`;
+# the latter becomes an internal interval set of size `n`, and since `index`
+# reads one-based positions, `k` reads the same element of either.
+# A producer with a join is left in place.
+
+const _HOIST_INTERVAL_SET = "\0hoist\0n"
+
+# The output axes of the array producer `p` as index sets, minting an internal
+# interval set for an integer range `[1, n]`, or `nothing` when an axis is
+# neither (or `p` is not a liftable producer).
+function _hoist_producer_axes!(p::OpExpr, hc::_HoistCtx)
+    (
+        _is_faq_op(p.op) && p.join === nothing && p.join_gates === nothing &&
+            p.expr_body !== nothing && p.ranges !== nothing && _is_array_producer(p) &&
+            all(x -> x isa AbstractString, p.output_idx)
+    ) || return nothing
+    sets = String[]
+    for x in p.output_idx
+        r = get(p.ranges, String(x), nothing)
+        if r isa IndexSetRef && isempty(r.of)
+            push!(sets, r.from)
+        elseif r isa AbstractVector && length(r) == 2 && r[1] isa Integer &&
+                r[2] isa Integer && r[1] == 1 && r[2] >= 1
+            name = string(_HOIST_INTERVAL_SET, Int(r[2]))
+            hc.sets[name] = Int(r[2])
+            push!(sets, name)
+        else
+            return nothing
+        end
+    end
+    return sets
+end
+
+# `index(p, subs…)` (with `p` the rewritten producer and `orig` the node it was
+# rewritten from) as a read of its lifted observed, or `nothing` when `p` does
+# not qualify. `inner` is every binder in scope other than the cell `cell`.
+function _hoist_try_producer(
+        p::OpExpr, orig::OpExpr, subs, cell::Vector{String}, ranges,
+        inner::Set{String}, owner::String, hc::_HoistCtx
+    )
+    length(subs) == count(x -> x isa AbstractString, something(p.output_idx, ())) ||
+        return nothing
+    free = _hoist_free_names!(Set{String}(), p, Set{String}())
+    any(in(inner), free) && return nothing
+    S = String[s for s in cell if s in free]
+    length(S) == length(cell) && !isempty(cell) && return nothing
+    ssets = String[]
+    for s in S
+        r = get(ranges, s, nothing)
+        (r isa IndexSetRef && isempty(r.of)) || return nothing
+        push!(ssets, r.from)
+    end
+    psets = _hoist_producer_axes!(p, hc)
+    psets === nothing && return nothing
+    _range_hoist_keep(_range_spec_now(), free, ssets) && return nothing
+    key = (objectid(orig), vcat(String["\0indexed"], S, ssets, psets))
+    h = _hoist_define!(hc, key, "a", owner) do name
+        rng = Dict{String, Any}(String(k) => v for (k, v) in p.ranges)
+        for s in S
+            rng[s] = ranges[s]
+        end
+        def = reconstruct(p; output_idx = Any[S..., p.output_idx...], ranges = rng)
+        vcat(ssets, psets), def, VarExpr(name)
+    end
+    return OpExpr("index", ASTExpr[h, (VarExpr(s) for s in S)..., subs...])
+end
+
+# The body `e` of an equation's array `faq` over `cell` (with ranges
+# `ranges`) with every qualifying indexed producer lifted, innermost first.
+# Memoized on node identity, so a shared subtree is walked once; whether a
+# producer qualifies depends only on its free names, which a well-formed
+# document binds the same way at every position.
+function _hoist_producer_walk(
+        e::ASTExpr, cell::Vector{String}, ranges, inner::Set{String},
+        owner::String, hc::_HoistCtx, memo::IdDict{OpExpr, ASTExpr}
+    )
+    e isa OpExpr || return e
+    o = e::OpExpr
+    hit = get(memo, o, nothing)
+    hit === nothing || return hit
+    b = _bound_symbols(o)
+    inner2 = isempty(b) ? inner : union(inner, b)
+    r = map_children(c -> _hoist_producer_walk(c, cell, ranges, inner2, owner, hc, memo), o)
+    if r isa OpExpr && (r::OpExpr).op == "index" && length((r::OpExpr).args) >= 2 &&
+            (r::OpExpr).args[1] isa OpExpr && o.args[1] isa OpExpr
+        ri = r::OpExpr
+        got = _hoist_try_producer(
+            ri.args[1]::OpExpr, o.args[1]::OpExpr, ri.args[2:end], cell, ranges,
+            inner, owner, hc
+        )
+        got === nothing || (r = got)
+    end
+    memo[o] = r
+    return r
+end
+
 # A compiler-report rule label with every lifted name replaced by the variable
 # whose equation it was lifted from (the name ends in it, after a NUL) and what
 # was lifted (the letter after the prefix, `_hoist_define!`).
@@ -528,7 +656,10 @@ function _hoist_nested_reductions(model::Model, index_sets::AbstractDict)
         isempty(out_idx) && continue
         contracted = Set{String}(String(k) for k in keys(f.ranges) if !(String(k) in out_idx))
         owner = _hoist_owner(eq.lhs)
-        body = _hoist_walk(f.expr_body, out_idx, f.ranges, contracted, owner, hc)
+        body = _hoist_producer_walk(
+            f.expr_body, out_idx, f.ranges, contracted, owner, hc, IdDict{OpExpr, ASTExpr}()
+        )
+        body = _hoist_walk(body, out_idx, f.ranges, contracted, owner, hc)
         body === f.expr_body && continue
         eqs === model.equations && (eqs = copy(model.equations))
         eqs[i] = Equation(eq.lhs, reconstruct(f; expr_body = body); _comment = eq._comment)
@@ -541,6 +672,12 @@ function _hoist_nested_reductions(model::Model, index_sets::AbstractDict)
     if any(v -> v.shape == [_HOIST_ONE_SET], values(hc.vars))
         isets = copy(index_sets)
         isets[_HOIST_ONE_SET] = IndexSet("interval"; size = 1)
+    end
+    if !isempty(hc.sets)
+        isets === index_sets && (isets = copy(index_sets))
+        for (n, k) in hc.sets
+            isets[n] = IndexSet("interval"; size = k)
+        end
     end
     return m, isets, hc.owner
 end
