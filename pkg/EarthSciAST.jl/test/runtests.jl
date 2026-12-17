@@ -150,6 +150,7 @@ const GROUPS = [
         "conformance_faq_equality_scatter_test.jl",
         "makearray_scan_region_test.jl",
         "hoist_region_split_test.jl",
+        "hoist_indexed_producer_test.jl",
         "stencil_affine_cse_test.jl",
         "stencil_affine_invariant_test.jl",
         "stencil_affine_cross_shape_test.jl",
