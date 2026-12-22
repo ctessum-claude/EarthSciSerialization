@@ -18,8 +18,8 @@ For each entry of `manifest.json`:
   (the pass is idempotent), and the input document is not mutated.
 - A fixture with `"fires": false`: `simplify_expressions(input)` returns the
   input unchanged with a count of 0.
-- Every fixture builds with the pass on and with it off, and the two builds
-  give the same bits for every result that is not NaN.
+- Entries in `fixtures` also build with the pass on and with it off, and the
+  two builds give the same bits for every result that is not NaN.
 
 `forms.esm` holds every rule (one equation per case, named for it, its
 description saying what the rule makes of it), the cases each rule leaves as
@@ -32,6 +32,17 @@ computed form. `keeps.esm` holds rewrites the pass
 does not make because they would change a value at some input (`x + 0`,
 `x * 0`, `x - x`, a negation moved out of a sum), regroup a fold, or need a
 shape.
+
+`pending_shape_overload.esm` uses `div(F * 1)` to select the fallback
+overload. Its input is also its golden because the call must be resolved
+before the JSON pass can simplify it. The build resolves the call before
+running the pass.
+
+`pending_mount.esm` is a JSON-only case. Its receiver supplies `read_cell`
+through a file reference, so the pass must keep the computed argument intact
+until mounting and resolution. The Python typed loader currently leaves the
+call unresolved, and Julia's tree-walk compiler rejects the computed array
+binding in this transform.
 
 Runners: Rust `pkg/earthsci-ast-rs/tests/simplification_conformance.rs`,
 Julia `pkg/EarthSciAST.jl/test/conformance_simplification_test.jl`, Python
