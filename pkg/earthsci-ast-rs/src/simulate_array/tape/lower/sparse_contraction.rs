@@ -290,6 +290,18 @@ impl TapeBuilder<'_> {
         if kept == n || (pattern.is_none() && too_dense(kept, n, limits.max_kept_permille)) {
             return None;
         }
+        // A dropped call is not evaluated, so none of its bindings may fault.
+        if let Expr::Operator(t) = an.term
+            && reduce == ReduceKind::Product
+            && t.op == crate::operator_refs::APPLY_OP
+            && !t
+                .bindings
+                .iter()
+                .flat_map(|b| b.values())
+                .all(|b| self.cannot_fault(b, &ebx))
+        {
+            return None;
+        }
         // The guards: per first-zero position, the dropped terms' guard
         // expression.
         let mut positions: Vec<u16> = an
@@ -332,6 +344,9 @@ impl TapeBuilder<'_> {
         let mut guards: Vec<(Expr, TupleList)> = exprs.into_iter().zip(lists).collect();
         let r = self.attempt(|b| {
             let kept_v = if let Some(p) = &pattern {
+                // A dropped term is the identity through the whole body, not
+                // through the term its known selects were peeled off.
+                let body = if p.filled { body } else { an.term };
                 b.lower_pattern(
                     p,
                     out_names,
@@ -568,9 +583,12 @@ impl TapeBuilder<'_> {
                     }
                 }
             }
-            ReduceKind::Product if self.reference_ones(term, ebx).is_some() => {
-                let ones = self.reference_ones(term, ebx).expect("checked");
-                read(term);
+            ReduceKind::Product if self.reference_ones(term, ebx, &mut Vec::new()).is_some() => {
+                // That no binding can fault is checked over the whole box
+                // (`try_sparse_contraction`), so only the conditions decide.
+                let mut conds = Vec::new();
+                let ones = self.reference_ones(term, ebx, &mut conds).expect("checked");
+                conds.iter().for_each(&mut read);
                 for (fate, one) in fates.iter_mut().zip(ones) {
                     if *fate == Fate::Keep && one {
                         *fate = Fate::Drop;
@@ -616,9 +634,9 @@ impl TapeBuilder<'_> {
     /// Where the operator reference `term` is exactly one whatever the values
     /// the build does not know: its body, read at the bindings only to
     /// decide (the call stays a call), selects the literal `1` on conditions
-    /// the build knows (`count_power(x, 0)`), and no binding can fault.
-    /// `None` when `term` is not such a reference.
-    fn reference_ones(&self, term: &Expr, bx: &LBox) -> Option<Vec<bool>> {
+    /// the build knows (`count_power(x, 0)`), which `conds` collects. `None`
+    /// when `term` is not such a reference.
+    fn reference_ones(&self, term: &Expr, bx: &LBox, conds: &mut Vec<Expr>) -> Option<Vec<bool>> {
         let Expr::Operator(node) = term else {
             return None;
         };
@@ -627,25 +645,24 @@ impl TapeBuilder<'_> {
         }
         let inst = self.ops?.instance_of_node(node).ok()?;
         let r = crate::operator_refs::reference_node(node)?;
-        if !node
-            .bindings
-            .as_ref()?
-            .values()
-            .all(|b| self.cannot_fault(b, bx))
-        {
-            return None;
-        }
         let body = super::calls::specialize_reference(&inst, r);
         let n: usize = bx.shape.iter().product();
         let mut open = vec![true; n];
         let mut ones = vec![false; n];
-        self.mark_ones(&body, bx, &mut open, &mut ones)?;
+        self.mark_ones(&body, bx, &mut open, &mut ones, conds)?;
         ones.contains(&true).then_some(ones)
     }
 
     /// Marks in `ones` the elements of `open` where the select tree `e` gives
     /// the literal `1`; `None` when its first condition is not known.
-    fn mark_ones(&self, e: &Expr, bx: &LBox, open: &mut [bool], ones: &mut [bool]) -> Option<()> {
+    fn mark_ones(
+        &self,
+        e: &Expr,
+        bx: &LBox,
+        open: &mut [bool],
+        ones: &mut [bool],
+        conds: &mut Vec<Expr>,
+    ) -> Option<()> {
         if is_literal(e, 1.0) {
             for (one, o) in ones.iter_mut().zip(open.iter()) {
                 *one |= *o;
@@ -659,12 +676,13 @@ impl TapeBuilder<'_> {
             return Some(());
         }
         let c = self.known_over_box(&op.args[0], bx)?;
+        conds.push(op.args[0].clone());
         for (arm, when) in [(&op.args[1], true), (&op.args[2], false)] {
             let mut sub: Vec<bool> = (0..open.len())
                 .map(|k| open[k] && (c.at(k) != 0.0) == when)
                 .collect();
             // A deeper condition the build does not know marks nothing.
-            let _ = self.mark_ones(arm, bx, &mut sub, ones);
+            let _ = self.mark_ones(arm, bx, &mut sub, ones, conds);
         }
         Some(())
     }
@@ -678,7 +696,7 @@ impl TapeBuilder<'_> {
             Expr::Variable(v) => self.scalar_name(v, bx),
             Expr::Operator(n) if n.expr.is_none() => match n.op.as_str() {
                 "+" | "-" | "*" | "/" => n.args.iter().all(|a| self.cannot_fault(a, bx)),
-                "index" => self.known_over_box(e, bx).is_some() || self.read_in_box(n, bx),
+                "index" => self.read_in_box(n, bx) || self.known_over_box(e, bx).is_some(),
                 _ => false,
             },
             _ => false,

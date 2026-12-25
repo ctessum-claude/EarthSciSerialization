@@ -3,7 +3,6 @@
 //! box, and write the per-cell oracle's `dy` with the pass on and off, also at
 //! states holding signed zeros, infinities and NaN.
 
-use super::ir::*;
 use super::test_support::{
     compare_tape_at_up_to_nan_payload, compile, d_eq_over, idx, opcount, oracle_ab,
 };
@@ -65,7 +64,8 @@ fn table(terms: [usize; ROWS]) -> [[f64; TERMS]; ROWS] {
     t
 }
 
-/// The reductions and position-listed folds left in the unfused program.
+/// The folds over a list: the one that looks for a dropped `0 * u` that is
+/// NaN, and none for a product of powers.
 fn folds(doc: &Value) -> usize {
     let (prog, _) = compile(doc.clone()).build_tape(&HashSet::new());
     let prog = prog.expect("tapes");
@@ -115,7 +115,7 @@ fn a_sum_with_a_few_terms_per_row_is_elementwise() {
             &table(terms),
             fold("+", json!({"op": "*", "args": [k(), u()]})),
         );
-        assert_eq!((fired(&d), folds(&d)), (1, 0), "{terms:?}");
+        assert_eq!((fired(&d), folds(&d)), (1, 1), "{terms:?}");
         check(&d);
     }
 }
@@ -139,7 +139,7 @@ fn a_sum_that_keeps_the_same_terms_everywhere() {
         row[3] = 2.0;
     }
     let d = doc(&t, fold("+", json!({"op": "*", "args": [k(), u()]})));
-    assert_eq!((fired(&d), folds(&d)), (1, 0));
+    assert_eq!((fired(&d), folds(&d)), (1, 1));
     check(&d);
 }
 
@@ -183,7 +183,7 @@ fn a_box_of_many_cells_is_folded_the_same_way() {
         .to_string()
         .replace(&format!("[1,{CELLS}]"), &format!("[1,{cells}]"));
     d = serde_json::from_str(&text).unwrap();
-    assert_eq!((fired(&d), folds(&d)), (1, 0));
+    assert_eq!((fired(&d), folds(&d)), (1, 1));
 }
 
 /// Consecutive positions of a table are one copy.

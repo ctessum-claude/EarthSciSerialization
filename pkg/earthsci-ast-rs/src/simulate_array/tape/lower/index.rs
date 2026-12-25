@@ -356,7 +356,7 @@ impl<'m> TapeBuilder<'m> {
         for d in 0..n {
             let e = &node.args[1 + d];
             if let Some((a, at)) = self.table_subscript(e, bx) {
-                if mapped[a].is_some() || const_base || self.tile.is_some() {
+                if mapped[a].is_some() || const_base {
                     bail_tape!("index: a position table on an axis another subscript maps");
                 }
                 mapped[a] = Some((d, AxisIndex::Affine(0)));
@@ -382,8 +382,12 @@ impl<'m> TapeBuilder<'m> {
             src_origin: &src_origin,
             mapped: &mapped,
             fixed_raw: &fixed_raw,
+            tables: &tables,
             data_axis,
         };
+        if data_axis.is_some() && tables.iter().any(Option::is_some) {
+            bail_tape!("index: a position table beside a data subscript");
+        }
         if let Some((name, axes)) = self.tile_source(&arg0) {
             if data_axis.is_some() {
                 return self.lower_tile_index_gather(node, bx, &arg0, &name, &axes, &read);
@@ -395,9 +399,6 @@ impl<'m> TapeBuilder<'m> {
         }
         let (fixed, any_fixed_oob) = read.fixed_positions();
         if data_axis.is_some() {
-            if tables.iter().any(Option::is_some) {
-                bail_tape!("index: a position table beside a data subscript");
-            }
             if let Some(v) = self.lower_index_gather(node, bx, &arg0, &read)? {
                 return Ok(v);
             }
@@ -973,6 +974,7 @@ impl<'m> TapeBuilder<'m> {
             src_origin: &[1],
             mapped: &[None],
             fixed_raw: &[],
+            tables: &[],
             data_axis: Some(0),
         };
         self.lower_index_gather(node, bx, base, &read)

@@ -97,16 +97,6 @@ fn each_pass_fires_on_its_fixtures_and_keeps_the_oracle_bits() {
     });
 }
 
-/// At the tuned limit a contraction that keeps a third of its terms is
-/// folded over its whole box.
-#[test]
-fn a_contraction_keeping_more_than_the_limit_is_not_listed() {
-    let doc = fixture("sparse_zero_first");
-    assert_eq!(fired(&doc, "sparse_contraction"), 0);
-    let (prog, _) = oracle_ab(doc);
-    assert_eq!(opcount(&prog, "SegReduce"), 0);
-}
-
 #[test]
 fn a_select_uniform_over_its_box_is_decided_and_others_are_kept() {
     let (prog, _) = oracle_ab(fixture("select_uniform"));

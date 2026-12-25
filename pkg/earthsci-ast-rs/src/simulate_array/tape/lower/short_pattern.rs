@@ -34,6 +34,8 @@ pub(super) struct Pattern {
     /// The output axis the choice reads, or none (the same terms everywhere).
     axis: Option<usize>,
     terms: usize,
+    /// Whether some position folds a dropped term to fill up.
+    pub(super) filled: bool,
     /// `terms` positions per position along `axis`, in the oracle's order.
     at: Vec<usize>,
 }
@@ -60,8 +62,10 @@ impl Pattern {
             return None;
         }
         let mut at = Vec::with_capacity(terms * an.fates.len() / n_win);
+        let mut filled = false;
         for row in an.fates.chunks_exact(n_win) {
             let mut fill = terms - kept(row);
+            filled |= fill > 0;
             let from = at.len();
             for (w, f) in row.iter().enumerate() {
                 if *f == Fate::Keep {
@@ -73,7 +77,12 @@ impl Pattern {
             }
             debug_assert_eq!(at.len() - from, terms);
         }
-        Some(Pattern { axis, terms, at })
+        Some(Pattern {
+            axis,
+            terms,
+            filled,
+            at,
+        })
     }
 }
 
