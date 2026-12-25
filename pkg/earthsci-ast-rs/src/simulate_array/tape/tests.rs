@@ -4040,7 +4040,7 @@ fn a_subscript_constant_along_a_run_is_resolved_once() {
                 "*",
                 vec![
                     at("u", &["c", "a", "e"]),
-                    ix("t", vec![row.clone(), json!("a"), json!("e")]),
+                    ix("tb", vec![row.clone(), json!("a"), json!("e")]),
                 ],
             ),
             ix("s", vec![json!("e"), row.clone(), json!("a")]),
@@ -4055,12 +4055,12 @@ fn a_subscript_constant_along_a_run_is_resolved_once() {
                 "variables": {
                     "u": {"type": "unknown", "shape": ["c", "a", "e"]},
                     "row": {"type": "unknown", "shape": ["c"]},
-                    "t": {"type": "unknown", "shape": ["r", "a", "e"]},
+                    "tb": {"type": "unknown", "shape": ["r", "a", "e"]},
                     "s": {"type": "unknown", "shape": ["e", "r", "a"]}
                 },
                 "equations": [
                     d_eq_over("row", &["c"], sets(&[("c", cells)]), json!(0)),
-                    d_eq_over("t", &["r", "a", "e"],
+                    d_eq_over("tb", &["r", "a", "e"],
                         sets(&[("r", rows), ("a", na), ("e", ne)]), json!(0)),
                     d_eq_over("s", &["e", "r", "a"],
                         sets(&[("e", ne), ("r", rows), ("a", na)]), json!(0)),
