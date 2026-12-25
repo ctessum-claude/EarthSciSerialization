@@ -197,6 +197,11 @@ mod index;
 mod known;
 mod rules;
 mod scatter;
+mod short_pattern;
+#[cfg(test)]
+pub(crate) use known::KNOWN_MAX_ELEMS;
+#[cfg(test)]
+pub(crate) use short_pattern::table_segs;
 mod sparse_contraction;
 #[cfg(test)]
 pub(crate) use sparse_contraction::{set_kept_permille, with_kept_permille};

@@ -39,6 +39,7 @@
 //! (the box of one lane in a lane program).
 
 use super::known::{KNOWN_MAX_ELEMS, KnownBox};
+use super::short_pattern::{MAX_TERMS, Pattern};
 use super::tuples::{TupleList, TupleSpec};
 use super::*;
 use crate::simulate_array::tape::layout::rm_strides;
@@ -134,7 +135,7 @@ struct Factor<'e> {
 
 /// What becomes of one term of the contraction.
 #[derive(Clone, Copy, PartialEq)]
-enum Fate {
+pub(super) enum Fate {
     Keep,
     /// The reduction's identity, exactly.
     Drop,
@@ -145,13 +146,15 @@ enum Fate {
 
 /// The analysed contraction: the term to lower at the kept tuples, and each
 /// tuple's fate over the analysis box (output cells by tuples, row-major).
-struct Analysis<'e> {
+pub(super) struct Analysis<'e> {
     term: &'e Expr,
     /// The filter the kept tuples still test (one the build does not know).
-    filter: Option<&'e Expr>,
+    pub(super) filter: Option<&'e Expr>,
+    /// Whether a filter the build knows dropped tuples.
+    pub(super) filtered: bool,
     /// Output axes the known expressions do not read may have length one here.
-    shape: DimU,
-    fates: Vec<Fate>,
+    pub(super) shape: DimU,
+    pub(super) fates: Vec<Fate>,
     factors: Vec<Factor<'e>>,
     /// The loop symbols the known expressions that decided a fate read.
     reads: HashSet<String>,
@@ -238,9 +241,7 @@ impl TapeBuilder<'_> {
         let lane_axis = out_names.iter().position(|s| self.lane.as_ref() == Some(s));
         let lanes = lane_axis.map_or(1, |d| shape[d].max(1));
         let cells = n_out / lanes;
-        if n_win == 0 || n_out.checked_mul(n_win)? / lanes > KNOWN_MAX_ELEMS {
-            return None;
-        }
+        n_out.checked_mul(n_win).filter(|&n| n > 0)?;
         let mut syms: Vec<String> = out_names.to_vec();
         syms.extend(window.names.iter().cloned());
         let mut blo: DimI = lo.clone();
@@ -251,7 +252,7 @@ impl TapeBuilder<'_> {
         // A first look at a few output cells: a sum whose sampled cells keep
         // well over the limit is not analysed over its whole box.
         if cells > 2 * SCREEN_CELLS {
-            let (mut kept, mut seen) = (0usize, 0usize);
+            let (mut kept, mut seen, mut longest) = (0usize, 0usize, 0usize);
             for s in 0..SCREEN_CELLS {
                 let o = s * cells / SCREEN_CELLS + cells / (2 * SCREEN_CELLS);
                 let mut r = o;
@@ -267,12 +268,16 @@ impl TapeBuilder<'_> {
                 }
                 let sbx = LBox::new(&syms, slo, sshape);
                 seen += n_win;
-                kept += match self.analyse_terms(body, filter, reduce, &sbx) {
+                let row = match self.analyse_terms(body, filter, reduce, &sbx) {
                     Some(an) => an.fates.iter().filter(|f| **f == Fate::Keep).count(),
                     None => n_win,
                 };
+                kept += row;
+                longest = longest.max(row);
             }
-            if too_dense(kept, seen * SCREEN_MARGIN, limits.max_kept_permille) {
+            if longest > MAX_TERMS
+                && too_dense(kept, seen * SCREEN_MARGIN, limits.max_kept_permille)
+            {
                 return None;
             }
         }
@@ -281,7 +286,8 @@ impl TapeBuilder<'_> {
         let n = n_out * n_win;
         let broadcast = n / an.fates.len();
         let kept = an.fates.iter().filter(|f| **f == Fate::Keep).count() * broadcast;
-        if kept == n || too_dense(kept, n, limits.max_kept_permille) {
+        let pattern = Pattern::of(&an, shape.len(), n_win);
+        if kept == n || (pattern.is_none() && too_dense(kept, n, limits.max_kept_permille)) {
             return None;
         }
         // The guards: per first-zero position, the dropped terms' guard
@@ -325,25 +331,38 @@ impl TapeBuilder<'_> {
         )?;
         let mut guards: Vec<(Expr, TupleList)> = exprs.into_iter().zip(lists).collect();
         let r = self.attempt(|b| {
-            let ranges: Vec<(i64, i64)> = lo
-                .iter()
-                .zip(shape)
-                .map(|(&l, &s)| (l, l + s as i64 - 1))
-                .collect();
-            let list = listed(&ebx, &an.shape, &an.fates, n_out, n_win, shape.len());
-            let spec = TupleSpec {
-                idx_names: out_names,
-                ranges: &ranges,
-                body: an.term,
-                contract_names: window.names,
-                bounds: &[],
-                gates: &[],
-                reduce,
-                filter: an.filter,
-                init: reduce.identity(),
+            let kept_v = if let Some(p) = &pattern {
+                b.lower_pattern(
+                    p,
+                    out_names,
+                    lo,
+                    shape,
+                    window,
+                    body,
+                    reduce.identity(),
+                    combine_op,
+                )?
+            } else {
+                let ranges: Vec<(i64, i64)> = lo
+                    .iter()
+                    .zip(shape)
+                    .map(|(&l, &s)| (l, l + s as i64 - 1))
+                    .collect();
+                let list = listed(&ebx, &an.shape, &an.fates, n_out, n_win, shape.len());
+                let spec = TupleSpec {
+                    idx_names: out_names,
+                    ranges: &ranges,
+                    body: an.term,
+                    contract_names: window.names,
+                    bounds: &[],
+                    gates: &[],
+                    reduce,
+                    filter: an.filter,
+                    init: reduce.identity(),
+                };
+                b.tuples_held = b.tuples_held.saturating_add(kept as u64);
+                b.lower_tuple_list(&spec, list, lo, shape, combine_op)?
             };
-            b.tuples_held = b.tuples_held.saturating_add(kept as u64);
-            let kept_v = b.lower_tuple_list(&spec, list, lo, shape, combine_op)?;
             // Once per call, whether any dropped term is NaN: each guard
             // summed once over each distinct value of the indices it reads,
             // across every cell.
@@ -410,8 +429,17 @@ impl TapeBuilder<'_> {
         // First every output axis cut, to learn which the known parts read;
         // then only those they do not read.
         let mut cut: Vec<bool> = (0..rank).map(|d| d < n_outax && ebx.shape[d] > 1).collect();
+        // Over the whole box only within the analysis's own bound.
+        let whole = || {
+            let lane = (0..n_outax).find(|&d| self.lane.as_ref() == Some(&ebx.syms[d]));
+            let lanes = lane.map_or(1, |d| ebx.shape[d].max(1));
+            let n: usize = ebx.shape.iter().product();
+            (n / lanes <= KNOWN_MAX_ELEMS)
+                .then(|| self.analyse_terms(body, filter, reduce, ebx))
+                .flatten()
+        };
         if !cut.contains(&true) {
-            return self.analyse_terms(body, filter, reduce, ebx);
+            return whole();
         }
         let mut found = self.analyse_box(
             body,
@@ -424,7 +452,7 @@ impl TapeBuilder<'_> {
                 cut[d] = cut[d] && !found.0.reads.contains(&ebx.syms[d]);
             }
             if !cut.contains(&true) {
-                return self.analyse_terms(body, filter, reduce, ebx);
+                return whole();
             }
             found = self.analyse_box(
                 body,
@@ -433,7 +461,7 @@ impl TapeBuilder<'_> {
                 &LBox::new(ebx.syms, ebx.lo.clone(), cut_box(&cut)),
             )?;
             if reads_cut(&found.0, &cut) {
-                return self.analyse_terms(body, filter, reduce, ebx);
+                return whole();
             }
         }
         let (an, any) = found;
@@ -468,6 +496,7 @@ impl TapeBuilder<'_> {
         let mut reads = HashSet::new();
         let mut read = |e: &Expr| reads.extend(free_loop_names(e));
         let mut filter = filter;
+        let mut filtered = false;
         if let Some(f) = filter
             && let Some(mask) = self.known_over_box(f, ebx)
         {
@@ -479,6 +508,7 @@ impl TapeBuilder<'_> {
                 }
             }
             filter = None;
+            filtered = true;
         }
         let identity = reduce.identity();
         // Selects whose other operand is the identity, peeled while their
@@ -538,6 +568,16 @@ impl TapeBuilder<'_> {
                     }
                 }
             }
+            ReduceKind::Product if self.reference_ones(term, ebx).is_some() => {
+                let ones = self.reference_ones(term, ebx).expect("checked");
+                read(term);
+                for (fate, one) in fates.iter_mut().zip(ones) {
+                    if *fate == Fate::Keep && one {
+                        *fate = Fate::Drop;
+                        any = true;
+                    }
+                }
+            }
             ReduceKind::Product => {
                 if let Expr::Operator(op) = term
                     && matches!(op.op.as_str(), "^" | "pow")
@@ -563,6 +603,7 @@ impl TapeBuilder<'_> {
             Analysis {
                 term,
                 filter,
+                filtered,
                 shape: ebx.shape.clone(),
                 fates,
                 factors,
@@ -570,6 +611,107 @@ impl TapeBuilder<'_> {
             },
             any,
         ))
+    }
+
+    /// Where the operator reference `term` is exactly one whatever the values
+    /// the build does not know: its body, read at the bindings only to
+    /// decide (the call stays a call), selects the literal `1` on conditions
+    /// the build knows (`count_power(x, 0)`), and no binding can fault.
+    /// `None` when `term` is not such a reference.
+    fn reference_ones(&self, term: &Expr, bx: &LBox) -> Option<Vec<bool>> {
+        let Expr::Operator(node) = term else {
+            return None;
+        };
+        if node.op != crate::operator_refs::APPLY_OP {
+            return None;
+        }
+        let inst = self.ops?.instance_of_node(node).ok()?;
+        let r = crate::operator_refs::reference_node(node)?;
+        if !node
+            .bindings
+            .as_ref()?
+            .values()
+            .all(|b| self.cannot_fault(b, bx))
+        {
+            return None;
+        }
+        let body = super::calls::specialize_reference(&inst, r);
+        let n: usize = bx.shape.iter().product();
+        let mut open = vec![true; n];
+        let mut ones = vec![false; n];
+        self.mark_ones(&body, bx, &mut open, &mut ones)?;
+        ones.contains(&true).then_some(ones)
+    }
+
+    /// Marks in `ones` the elements of `open` where the select tree `e` gives
+    /// the literal `1`; `None` when its first condition is not known.
+    fn mark_ones(&self, e: &Expr, bx: &LBox, open: &mut [bool], ones: &mut [bool]) -> Option<()> {
+        if is_literal(e, 1.0) {
+            for (one, o) in ones.iter_mut().zip(open.iter()) {
+                *one |= *o;
+            }
+            return Some(());
+        }
+        let Expr::Operator(op) = e else {
+            return Some(());
+        };
+        if op.op != "ifelse" || op.args.len() != 3 || op.expr.is_some() {
+            return Some(());
+        }
+        let c = self.known_over_box(&op.args[0], bx)?;
+        for (arm, when) in [(&op.args[1], true), (&op.args[2], false)] {
+            let mut sub: Vec<bool> = (0..open.len())
+                .map(|k| open[k] && (c.at(k) != 0.0) == when)
+                .collect();
+            // A deeper condition the build does not know marks nothing.
+            let _ = self.mark_ones(arm, bx, &mut sub, ones);
+        }
+        Some(())
+    }
+
+    /// Whether evaluating `e` over `bx` can raise no fault: literals, names
+    /// without axes, arithmetic on such, and reads of arrays inside their
+    /// box.
+    fn cannot_fault(&self, e: &Expr, bx: &LBox) -> bool {
+        match e {
+            Expr::Number(_) | Expr::Integer(_) => true,
+            Expr::Variable(v) => self.scalar_name(v, bx),
+            Expr::Operator(n) if n.expr.is_none() => match n.op.as_str() {
+                "+" | "-" | "*" | "/" => n.args.iter().all(|a| self.cannot_fault(a, bx)),
+                "index" => self.known_over_box(e, bx).is_some() || self.read_in_box(n, bx),
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// Whether the read `node` of an array the program holds stays inside it
+    /// at every element of `bx`.
+    fn read_in_box(&self, node: &ExpressionNode, bx: &LBox) -> bool {
+        let Some((Expr::Variable(name), subs)) = node.args.split_first() else {
+            return false;
+        };
+        let (shape, origin) = match self.state_read_ix(name) {
+            Some(i) => {
+                let sv = &self.state_vars[i];
+                (sv.shape.clone(), sv.origin.clone())
+            }
+            None => match self.obs_defined.get(name.as_str()) {
+                Some(ObsVal::Taped(lv)) => match self.lv_box(lv) {
+                    Some(b) => b,
+                    None => return false,
+                },
+                _ => return false,
+            },
+        };
+        subs.len() == shape.len()
+            && subs
+                .iter()
+                .zip(origin.iter().zip(&shape))
+                .all(|(sub, (&o, &n))| {
+                    self.known_range(sub, bx)
+                        .is_some_and(|(lo, hi)| lo >= o as f64 && hi <= (o + n as i64 - 1) as f64)
+                })
     }
 
     /// A known value or a direct state read at statically in-bounds indices.

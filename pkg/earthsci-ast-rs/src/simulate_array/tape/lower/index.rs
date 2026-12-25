@@ -220,6 +220,9 @@ impl<'m> TapeBuilder<'m> {
             self.held_exprs.push(Expr::Operator(Arc::clone(&closed)));
             return self.lower_index(&closed, bx);
         }
+        if let Some(v) = self.lower_known_table_read(node, bx)? {
+            return Ok(v);
+        }
         if let Some(v) = self.lower_index_on_sub_box(node, bx)? {
             return Ok(v);
         }
@@ -342,6 +345,9 @@ impl<'m> TapeBuilder<'m> {
         let mut mapped: SmallVec<[Option<(usize, AxisIndex)>; 4]> =
             (0..out_ndim).map(|_| None).collect();
         let mut n_mapped = 0usize;
+        // Per output axis: the subscripts of a short pattern's position table
+        // (`short_pattern`) that maps it.
+        let mut tables: SmallVec<[Option<Vec<i64>>; 4]> = (0..out_ndim).map(|_| None).collect();
         // `(source dim, 1-based index)` of every constant subscript.
         let mut fixed_raw: SmallVec<[(usize, i64); 4]> = SmallVec::new();
         // The one source axis whose subscript is DATA (`u[nbr[i, k]]`), if
@@ -349,6 +355,15 @@ impl<'m> TapeBuilder<'m> {
         let mut data_axis: Option<usize> = None;
         for d in 0..n {
             let e = &node.args[1 + d];
+            if let Some((a, at)) = self.table_subscript(e, bx) {
+                if mapped[a].is_some() || const_base || self.tile.is_some() {
+                    bail_tape!("index: a position table on an axis another subscript maps");
+                }
+                mapped[a] = Some((d, AxisIndex::Affine(0)));
+                tables[a] = Some(at);
+                n_mapped += 1;
+                continue;
+            }
             match classify_axis_role(e, &vb) {
                 Some(AxisRole::Map { out_axis, ax }) if mapped[out_axis].is_none() => {
                     mapped[out_axis] = Some((d, ax));
@@ -380,6 +395,9 @@ impl<'m> TapeBuilder<'m> {
         }
         let (fixed, any_fixed_oob) = read.fixed_positions();
         if data_axis.is_some() {
+            if tables.iter().any(Option::is_some) {
+                bail_tape!("index: a position table beside a data subscript");
+            }
             if let Some(v) = self.lower_index_gather(node, bx, &arg0, &read)? {
                 return Ok(v);
             }
@@ -411,6 +429,10 @@ impl<'m> TapeBuilder<'m> {
             };
             let so = src_origin[*orig_d];
             let ssz = src_shape[*orig_d] as i64;
+            if let Some(at) = &tables[a] {
+                axis_segs.push(short_pattern::table_segs(at, so, src_shape[*orig_d]));
+                continue;
+            }
             match ax {
                 AxisIndex::Affine(k) => {
                     let k = *k;
