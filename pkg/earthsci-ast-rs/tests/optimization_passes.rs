@@ -196,6 +196,13 @@ fn switches_name_passes_and_nothing_else() {
         assert_eq!(s.to_string(), text);
     }
     assert!(PassSwitches::parse("read_axes.min_saved=few").is_err());
+    let text = "read_axes.min_saved=256,state_layout.min_row=64";
+    let s = PassSwitches::parse(text).unwrap();
+    assert_eq!(
+        (s.read_axes_min_saved(), s.state_layout_min_row()),
+        (256, 64)
+    );
+    assert_eq!(s.to_string(), text);
     assert_eq!(PassSwitches::default(), PassSwitches::new());
 }
 

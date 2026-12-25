@@ -4100,6 +4100,16 @@ fn a_subscript_constant_along_a_run_is_resolved_once() {
         SUBSCRIPT_RESOLUTIONS.set(0);
         fast_dy(&compiled, &mut scratch, &state, 0.0, &[]);
         assert_eq!(SUBSCRIPT_RESOLUTIONS.get(), 3 * cells);
+
+        // As many with the cells innermost, where a row of them is read at a
+        // time; a position past the ends is resolved again for each read.
+        let prog = taped(compiled.build_tape(&HashSet::new())).0;
+        assert!(prog.col_major);
+        let mut scratch = scratch_with(&compiled, prog);
+        let state: Vec<f64> = state.iter().map(|x| x.clamp(1.0, rows as f64)).collect();
+        SUBSCRIPT_RESOLUTIONS.set(0);
+        fast_dy(&compiled, &mut scratch, &state, 0.0, &[]);
+        assert_eq!(SUBSCRIPT_RESOLUTIONS.get(), 3 * cells);
         ab_check(doc(also, ne), -1.0, 6.0);
     }
 }
