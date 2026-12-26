@@ -125,10 +125,10 @@ fn a_term_list_is_grouped_by_lanes_reversed() {
     });
 }
 
-/// Lanes that keep different terms have no common list: the program stays as
-/// it is.
+/// Lanes that keep different terms have no common list: every cell keeps its
+/// own run, in the order the reversed box stores the cells.
 #[test]
-fn lists_that_differ_between_lanes_keep_the_layout() {
+fn lists_that_differ_between_lanes_are_folded_cell_by_cell() {
     with_kept_permille(900, || {
         let term = op(
             "*",
@@ -136,6 +136,13 @@ fn lists_that_differ_between_lanes_keep_the_layout() {
         );
         let prog = program(doc(term, "c"), 1);
         assert!(opcount(&prog, "SegReduce") > 0);
-        assert!(!prog.col_major);
+        assert!(prog.col_major);
+        let lists = &prog.tables.seg_tables;
+        assert!(
+            lists
+                .iter()
+                .any(|t| t.lanes == 1 && t.rows.len() == NC * NA + 1),
+            "{lists:?}"
+        );
     });
 }
