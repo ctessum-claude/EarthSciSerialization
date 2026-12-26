@@ -55,6 +55,7 @@ fn coefficients(n: usize) -> Vec<Vec<Vec<f64>>> {
         (0, 3, 0) => -1.7,
         (1, 0, 4) => 2.9,
         (2, 0, 1) => 0.7,
+        (2, 0, 3) => -4.3,
         (2, 1, 3) => -0.11,
         (2, 2, 2) => 1.3,
         (2, 3, 4) => 5.1,
@@ -107,7 +108,7 @@ fn a_term_list_is_grouped_by_lanes_reversed() {
         assert!(
             lists
                 .iter()
-                .any(|t| t.lanes as usize == NC && t.rows == [0, 2, 3, 7]),
+                .any(|t| t.lanes as usize == NC && t.rows == [0, 2, 3, 8]),
             "{lists:?}"
         );
         assert!(
