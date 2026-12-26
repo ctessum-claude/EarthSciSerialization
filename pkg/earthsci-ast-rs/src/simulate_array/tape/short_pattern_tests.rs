@@ -165,7 +165,7 @@ fn a_sum_that_keeps_the_same_half_everywhere_folds_a_shorter_window() {
         ),
     ] {
         let d = doc(
-            &table([2; ROWS]),
+            &table([TERMS; ROWS]),
             fold("+", json!({"op": "*", "args": [w.clone(), u(), other, k()]})),
         );
         assert_eq!(fired(&d), 1, "{d}");
