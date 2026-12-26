@@ -641,9 +641,9 @@ impl<'m> TapeBuilder<'m> {
     /// broadcast values are the full-box values bit for bit; only the
     /// repeats along the unread axes are gone.
     ///
-    /// Applies to arithmetic, comparisons, unary maps and `ifelse` whose
-    /// leaves are literals, the box's loop symbols, scalar names, and
-    /// `index` reads of a named array or literal; anything else, or a term
+    /// Applies to arithmetic, comparisons, unary maps, `ifelse` and operator
+    /// references whose leaves are literals, the box's loop symbols, scalar
+    /// names, `index` reads of a named array or literal, and rank-0 `faq`s; anything else, or a term
     /// that reads every axis or none, takes the full box. A term whose
     /// lowering over the sub-box notes a fail-closed fault is lowered over
     /// the full box instead, so every fault keeps its place in the oracle's
@@ -661,7 +661,7 @@ impl<'m> TapeBuilder<'m> {
             || !matches!(
                 vec_op_code(&node.op),
                 VecOp::Arith(_) | VecOp::Cmp(_) | VecOp::Unary(_) | VecOp::Neg | VecOp::Ifelse
-            )
+            ) && node.op != crate::operator_refs::APPLY_OP
         {
             return Ok(None);
         }
@@ -674,9 +674,9 @@ impl<'m> TapeBuilder<'m> {
             return Ok(None);
         }
         // The broadcast is a pass over the full box of its own, and a short
-        // term left in the box fuses with its neighbours: only a term of
-        // several operations is worth moving.
-        if !Self::has_sub_box_ops(node, SUB_BOX_MIN_OPS) {
+        // term left in the box fuses with its neighbours: only a term that
+        // costs several cheap operations is worth moving.
+        if !Self::costs_at_least(node, SUB_BOX_MIN_COST) {
             return Ok(None);
         }
         let keep: Vec<usize> = (0..n).filter(|&a| used & (1 << a) != 0).collect();
@@ -796,12 +796,12 @@ impl<'m> TapeBuilder<'m> {
         m
     }
 
-    /// Whether the term `node` holds at least `min` distinct operations of
-    /// the kinds [`Self::sub_box_axes`] marks with [`SUB_BOX_OP`], walking
-    /// what that scan walks (an `index` node's subscripts, not its base) and
-    /// stopping at the `min`-th. Called only on a term the scan accepted.
-    pub(super) fn has_sub_box_ops(node: &Arc<ExpressionNode>, min: usize) -> bool {
-        let mut ops = 0;
+    /// Whether the distinct operations of the term `node` cost at least
+    /// `min` ([`Self::op_cost`]), walking what [`Self::sub_box_axes`] walks
+    /// (an `index` node's subscripts, not its base) and stopping there.
+    /// Called only on a term that scan accepted.
+    pub(super) fn costs_at_least(node: &Arc<ExpressionNode>, min: usize) -> bool {
+        let mut cost = 0;
         let mut stack: SmallVec<[&ExpressionNode; 8]> = SmallVec::new();
         stack.push(node);
         let mut visited: rustc_hash::FxHashSet<usize> = rustc_hash::FxHashSet::default();
@@ -809,12 +809,12 @@ impl<'m> TapeBuilder<'m> {
             if !visited.insert(nd as *const ExpressionNode as usize) {
                 continue;
             }
+            cost += Self::op_cost(nd);
+            if cost >= min {
+                return true;
+            }
             let args = match vec_op_code(&nd.op) {
                 VecOp::Arith(_) | VecOp::Cmp(_) | VecOp::Unary(_) | VecOp::Neg | VecOp::Ifelse => {
-                    ops += 1;
-                    if ops >= min {
-                        return true;
-                    }
                     &nd.args[..]
                 }
                 VecOp::Index => nd.args.get(1..).unwrap_or(&[]),
@@ -829,9 +829,30 @@ impl<'m> TapeBuilder<'m> {
         false
     }
 
+    /// What one operation costs per element, in additions: a division, a
+    /// power, a function or a call is as good as [`SUB_BOX_MIN_COST`] of
+    /// them.
+    fn op_cost(nd: &ExpressionNode) -> usize {
+        match vec_op_code(&nd.op) {
+            VecOp::Arith(BinCode::Div | BinCode::Pow | BinCode::Atan2) => SUB_BOX_MIN_COST,
+            VecOp::Unary(
+                UnCode::Abs
+                | UnCode::Sign
+                | UnCode::Floor
+                | UnCode::Ceil
+                | UnCode::Not
+                | UnCode::RoundF32,
+            ) => 1,
+            VecOp::Unary(_) | VecOp::Aggregate => SUB_BOX_MIN_COST,
+            VecOp::Unsupported if nd.op == crate::operator_refs::APPLY_OP => SUB_BOX_MIN_COST,
+            VecOp::Arith(_) | VecOp::Cmp(_) | VecOp::Neg | VecOp::Ifelse => 1,
+            _ => 0,
+        }
+    }
+
     /// The box axes `e` reads, as a bit mask over `bx.syms`, for
     /// [`Self::lower_on_sub_box`]; `None` when `e` holds anything that rule
-    /// does not take (a reduction, an array builder, a whole-array name). `memo` keys a node by address: an expanded
+    /// does not take (an array builder, a whole-array name). `memo` keys a node by address: an expanded
     /// template shares its subterms, and a tree walk of the sharing would
     /// repeat them.
     pub(super) fn sub_box_axes(
@@ -890,6 +911,35 @@ impl<'m> TapeBuilder<'m> {
                     return None;
                 }
                 args(self, subs, memo).map(|m| m & !SUB_BOX_OP)
+            }
+            // A rank-0 `faq` is reduced over the axes it names
+            // (`lower_nested_scalar_reduction`), whatever else the term reads.
+            VecOp::Aggregate => {
+                let spec = faq_spec(nd).filter(|s| s.ranges.is_empty() && !s.has_join_gate())?;
+                if nd.key.is_some() || nd.distinct == Some(true) {
+                    return None;
+                }
+                Some((0..bx.syms.len()).fold(SUB_BOX_OP, |m, a| {
+                    let reads =
+                        nested_aggregate_capture(&spec, std::iter::once(&bx.syms[a])).is_some();
+                    m | u32::from(reads) << a
+                }))
+            }
+            // A call reads its box through its bindings alone, unless its
+            // body binds a loop symbol of the box's name: a binding that
+            // names it then reads the body's.
+            VecOp::Unsupported if nd.op == crate::operator_refs::APPLY_OP => {
+                let r = crate::operator_refs::reference_node(nd)?;
+                let captured = self.ops?.registry().captured_symbols(r.name);
+                let producer = self.ops.is_some_and(|o| {
+                    super::super::super::compile::reference_is_array_producer(nd, o)
+                });
+                if producer || bx.syms.iter().any(|s| captured.contains(s)) {
+                    return None;
+                }
+                r.bindings
+                    .values()
+                    .try_fold(SUB_BOX_OP, |m, b| Some(m | self.sub_box_axes(b, bx, memo)?))
             }
             _ => None,
         }

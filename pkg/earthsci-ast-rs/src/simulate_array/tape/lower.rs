@@ -718,9 +718,9 @@ impl<'a> LBox<'a> {
 /// operation (not a leaf or a read), above every axis bit.
 const SUB_BOX_OP: u32 = 1 << 31;
 
-/// The fewest distinct operations a term moved to a sub-box carries
+/// The least a term moved to a sub-box costs, in additions
 /// ([`TapeBuilder::lower_on_sub_box`]).
-const SUB_BOX_MIN_OPS: usize = 4;
+const SUB_BOX_MIN_COST: usize = 4;
 
 fn loop_value_bounds(lo: i64, len: usize) -> Option<(f64, f64)> {
     let hi = lo.checked_add(i64::try_from(len.checked_sub(1)?).ok()?)?;
