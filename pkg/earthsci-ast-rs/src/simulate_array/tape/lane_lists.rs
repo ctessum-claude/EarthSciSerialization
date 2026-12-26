@@ -8,7 +8,9 @@
 //! same runs, the list is regrouped instead: term `j` of the cells that differ
 //! in the lane alone is one row of the lanes, and the fold adds rows
 //! ([`SegTable::lanes`]). Each cell still folds its own terms in list order, so
-//! its value keeps its bits.
+//! its value keeps its bits. Where the lanes' runs differ, or the box has no
+//! lanes (a sum over constants, the same in all of them), the cells' runs are
+//! put whole in the order the reversed box stores the cells.
 //!
 //! **The rule**, for another backend that has a lane axis: list, for one lane,
 //! the kept terms of each output cell in the oracle's order; compute each term
@@ -28,7 +30,8 @@ use std::sync::Arc;
 /// The regrouping of one program's lists.
 #[derive(Default)]
 pub(super) struct LaneLists {
-    /// Per regrouped `SegReduce`: its position, its rows and its lanes.
+    /// Per regrouped `SegReduce`: its position, its rows and the lanes of one
+    /// of its terms.
     folds: Vec<(usize, Vec<u32>, u32)>,
     /// Per slot over a regrouped list: the permutation, as an index into
     /// `orders`.
@@ -37,24 +40,30 @@ pub(super) struct LaneLists {
     orders: Vec<Vec<u32>>,
 }
 
-/// The rows of `t` over the output box `shape` grouped by lanes, and the old
-/// position of each new term; `None` when the lanes' runs differ.
-fn regroup(rows: &[u32], shape: &[usize]) -> Option<(Vec<u32>, Vec<u32>)> {
-    let lanes = shape[0];
-    let rest = &shape[1..];
-    let n_rest: usize = rest.iter().product();
-    if lanes < 2 || n_rest == 0 || rows.len() != lanes * n_rest + 1 {
+/// The rows over the output box `shape` in the reversed box's order: the new
+/// rows, the old position of each new term, and the lanes of a term (1 when the
+/// lanes' runs differ, and each cell keeps its run). `None` when `rows` are not
+/// the box's.
+fn regroup(rows: &[u32], shape: &[usize]) -> Option<(Vec<u32>, Vec<u32>, u32)> {
+    let cells: usize = shape.iter().product();
+    if cells == 0 || rows.len() != cells + 1 {
         return None;
     }
     let run = |c: usize| rows[c + 1] - rows[c];
-    if (n_rest..lanes * n_rest).any(|c| run(c) != run(c % n_rest)) {
-        return None;
-    }
+    let n_rest = cells / shape[0];
+    let alike = shape[0] > 1 && (n_rest..cells).all(|c| run(c) == run(c % n_rest));
+    // The box whose cells have runs of their own.
+    let (lanes, rest) = if alike {
+        (shape[0], &shape[1..])
+    } else {
+        (1, shape)
+    };
+    let n_rest: usize = rest.iter().product();
     let mut new_rows = Vec::with_capacity(n_rest + 1);
-    let mut order = Vec::with_capacity(rows[lanes * n_rest] as usize);
+    let mut order = Vec::with_capacity(rows[cells] as usize);
     new_rows.push(0u32);
-    // The cells of one lane in the order the reversed box stores them: its
-    // first axis fastest.
+    // The cells in the order the reversed box stores them: the first axis
+    // fastest.
     let mut at = vec![0usize; rest.len()];
     for _ in 0..n_rest {
         let r = at.iter().zip(rest).fold(0, |f, (&i, &n)| f * n + i);
@@ -70,7 +79,7 @@ fn regroup(rows: &[u32], shape: &[usize]) -> Option<(Vec<u32>, Vec<u32>)> {
             *i = 0;
         }
     }
-    Some((new_rows, order))
+    Some((new_rows, order, lanes as u32))
 }
 
 /// The regrouping every `SegReduce` of `prog` with an output box of more than
@@ -112,8 +121,7 @@ pub(super) fn plan(prog: &TapeProgram) -> Option<LaneLists> {
             unreachable!("filtered above")
         };
         let shape = &slots[*out as usize].shape;
-        let (rows, order) = regroup(&prog.tables.seg_tables[*table as usize].rows, shape)?;
-        let lanes = shape[0] as u32;
+        let (rows, order, lanes) = regroup(&prog.tables.seg_tables[*table as usize].rows, shape)?;
         let n = order.len();
         let id = match plan.orders.iter().position(|o| *o == order) {
             Some(id) => id,
@@ -145,7 +153,7 @@ pub(super) fn plan(prog: &TapeProgram) -> Option<LaneLists> {
             for &p in readers.get(&s).into_iter().flatten() {
                 match prog.instrs.get(p)? {
                     Instr::SegReduce { table, out, .. } => {
-                        let (_, o) = regroup(
+                        let (_, o, _) = regroup(
                             &prog.tables.seg_tables[*table as usize].rows,
                             &slots[*out as usize].shape,
                         )

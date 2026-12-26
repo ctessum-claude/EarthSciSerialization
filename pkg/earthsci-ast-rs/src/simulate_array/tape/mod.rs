@@ -110,6 +110,8 @@ mod scan_shift;
 #[cfg(test)]
 mod scatter_tests;
 mod shared_consts;
+#[cfg(test)]
+mod short_pattern_tests;
 mod sink;
 mod slab;
 #[cfg(test)]
