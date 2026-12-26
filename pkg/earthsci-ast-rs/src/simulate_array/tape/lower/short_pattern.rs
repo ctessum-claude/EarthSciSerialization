@@ -37,7 +37,7 @@ pub(super) const MAX_TERMS: usize = 4;
 /// folds, `terms` of them.
 pub(super) struct Pattern {
     /// The output axis the choice reads, or none (the same terms everywhere).
-    axis: Option<usize>,
+    pub(super) axis: Option<usize>,
     terms: usize,
     /// Whether some position folds a dropped term to fill up.
     pub(super) filled: bool,
@@ -170,20 +170,7 @@ impl TapeBuilder<'_> {
     ) -> LResult<LV> {
         let notes = self.fault.notes;
         let nc = window.names.len();
-        let mut fixed: HashMap<String, Expr> = HashMap::new();
-        let mut stride = 1;
-        for d in (0..nc).rev() {
-            let n = (window.hi[d] - window.lo[d] + 1) as usize;
-            let col: Vec<i64> = pattern
-                .at
-                .iter()
-                .map(|&w| window.lo[d] + (w / stride % n) as i64)
-                .collect();
-            stride *= n;
-            let e = self.position_table(col, &window.names[nc - 1], 1)?;
-            fixed.insert(window.names[d].clone(), e);
-        }
-        let term = crate::operator_refs::substitute_params(body, &fixed);
+        let term = self.at_window_positions(body, &pattern.at, window)?;
         // Fresh nodes: their addresses key the fold's value numbering.
         self.held_exprs.push(term.clone());
         let kept = ContractWindow {
@@ -196,6 +183,105 @@ impl TapeBuilder<'_> {
             bail_tape!("fault: a fail-closed fault inside a shortened window's term");
         }
         Ok(v)
+    }
+
+    /// `body` with every contracted name read from a table over the window
+    /// positions `at`, which the last name now counts from 1.
+    fn at_window_positions(
+        &mut self,
+        body: &Expr,
+        at: &[usize],
+        window: &ContractWindow,
+    ) -> LResult<Expr> {
+        let last = &window.names[window.names.len() - 1];
+        let mut fixed: HashMap<String, Expr> = HashMap::new();
+        let mut stride = 1;
+        for d in (0..window.names.len()).rev() {
+            let n = (window.hi[d] - window.lo[d] + 1) as usize;
+            let col: Vec<i64> = (at.iter())
+                .map(|&w| window.lo[d] + (w / stride % n) as i64)
+                .collect();
+            stride *= n;
+            let e = self.position_table(col, last, 1)?;
+            fixed.insert(window.names[d].clone(), e);
+        }
+        Ok(crate::operator_refs::substitute_params(body, &fixed))
+    }
+
+    /// The sum of `guards`, each over the window positions beside it, per
+    /// output cell: `+0`, or NaN where one of them is. Computed over the output
+    /// axes the guards read and repeated along the others.
+    pub(super) fn zero_or_nan_per_cell(
+        &mut self,
+        guards: Vec<(Expr, Vec<usize>)>,
+        syms: &[String],
+        lo: &DimI,
+        shape: &DimU,
+        window: &ContractWindow,
+    ) -> LResult<LV> {
+        let notes = self.fault.notes;
+        let free = |e: &Expr| crate::binders::free_names(e, crate::binders::Binders::LOOP);
+        let mut total: Option<Expr> = None;
+        for (guard, at) in guards {
+            let names = free(&guard);
+            let e = if window.names.iter().any(|n| names.contains(n)) {
+                let last = window.names[window.names.len() - 1].clone();
+                let expr = self.at_window_positions(&guard, &at, window)?;
+                Expr::Operator(Arc::new(ExpressionNode {
+                    op: "faq".to_string(),
+                    output_idx: Some(Vec::new()),
+                    ranges: Some(HashMap::from([(
+                        last,
+                        crate::types::RangeSpec::Interval([1, at.len() as i64]),
+                    )])),
+                    reduce: Some("+".to_string()),
+                    expr: Some(Box::new(expr)),
+                    ..Default::default()
+                }))
+            } else {
+                guard
+            };
+            total = Some(match total {
+                None => e,
+                Some(t) => node("+", vec![t, e]),
+            });
+        }
+        let total = total.unwrap_or(Expr::Number(0.0));
+        let names = free(&total);
+        let keep: Vec<usize> = (0..syms.len())
+            .filter(|&a| names.contains(&syms[a]))
+            .collect();
+        let sub_syms: Vec<String> = keep.iter().map(|&a| syms[a].clone()).collect();
+        let sub_lo: DimI = keep.iter().map(|&a| lo[a]).collect();
+        let sub_shape: DimU = keep.iter().map(|&a| shape[a]).collect();
+        let bx = LBox::new(&sub_syms, sub_lo.clone(), sub_shape.clone());
+        // Fresh nodes: their addresses key this scope's value numbering.
+        self.held_exprs.push(total.clone());
+        // The guards' own zeros are not terms to drop.
+        let passes = self.passes;
+        self.passes = (passes.with("sparse_contraction", false)).expect("a pass's name");
+        self.push_scope();
+        let v = self.lower_expr(&total, &bx);
+        self.pop_scope();
+        self.passes = passes;
+        let v = v?;
+        if self.fault.notes != notes {
+            bail_tape!("fault: a fail-closed fault inside a dropped term's guard");
+        }
+        if keep.is_empty() {
+            return Ok(v);
+        }
+        let v = self.fit_term(v, &sub_shape, &sub_lo, "a dropped term's guard", "its box")?;
+        if keep.len() == syms.len() {
+            return Ok(v);
+        }
+        let mapped = (0..syms.len()).map(|a| keep.contains(&a)).collect();
+        let segs = shape
+            .iter()
+            .map(|&n| SmallVec::from_elem((0, n, 0), 1))
+            .collect();
+        let src: Vec<usize> = (0..keep.len()).collect();
+        Ok(self.emit_gather(&v, SmallVec::new(), &src, mapped, segs, shape, lo))
     }
 
     /// `values[sym - lo]` as an expression: a read of a build-time table.

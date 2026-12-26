@@ -233,17 +233,14 @@ fn sparse_guard_deduplicates_across_shadowed_indices() {
                     d_eq("u", N as i64, rhs),
                 ],
             );
-            let (prog, _) = compile(doc).build_tape(&HashSet::new());
+            let compiled = compile(doc);
+            let (prog, _) = compiled.build_tape(&HashSet::new());
             let prog = prog.expect("tape lowers the nested reductions");
-            // The guard has one run for the whole output box.
-            let guard_sizes: Vec<u32> = prog
-                .tables
-                .seg_tables
-                .iter()
-                .filter(|t| t.rows.len() == 2)
-                .map(|t| t.rows[1])
-                .collect();
-            assert_eq!(guard_sizes, [N as u32], "inner index {inner}");
+            // Every cell drops the same terms, so its own guard is added to its
+            // sum: no list, over the cells or over the shadowed index.
+            assert!(prog.tables.seg_tables.is_empty(), "inner index {inner}");
+            let state: Vec<f64> = (0..N).map(|q| (q % 3) as f64).collect();
+            compare_tape_at_up_to_nan_payload(&compiled, &state, 0.0);
         }
     });
 }

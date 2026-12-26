@@ -27,14 +27,25 @@
 //! would have been NaN is not dropped silently. Its guard is the term with
 //! its known zero kept (`(p * 0) * u ...`, `p` the product before the zero
 //! and `u` the factors after it the build does not know, known factors that
-//! cannot make it NaN left out): `+0`, or NaN when the term was NaN. At every
-//! call the guard is summed once over each distinct value of the indices it
-//! reads, across all cells (with the zero first, a guard per unknown factor,
-//! over that factor's own indices; a factor that reads an array at a position
-//! known only at run time has the whole array looked through); only when that sum is NaN (a jump, as a scalar
-//! `ifelse` takes) is the contraction folded over its whole box, as without
-//! the pass, and that is the result. A result that is NaN stays NaN; which
-//! NaN it is (its sign and payload) is not promised.
+//! cannot make it NaN left out): `+0`, or NaN when the term was NaN. With
+//! nothing unknown before the zero there is a guard per unknown factor, `0 * u`
+//! or `0 / u`, over the indices that factor reads: one of them is NaN exactly
+//! where the term is.
+//!
+//! - Where every output cell drops the same terms and has a guard per factor,
+//!   each cell's guards are summed and added to its result. Adding `+0` keeps
+//!   every bit (a sum that starts from `+0` is never `-0`). A cell whose dropped
+//!   term is NaN on purpose (`x / total` where `total` is zero and the result is
+//!   not used) then costs the others nothing.
+//! - Otherwise the guards are summed at every call, once over each distinct
+//!   value of the indices they read, across all cells, and only when that sum is
+//!   NaN (a jump, as a scalar `ifelse` takes) is the contraction folded over its
+//!   whole box, as without the pass, and that is the result. A factor that reads
+//!   an array at a position known only at run time is guarded this way by the
+//!   whole array.
+//!
+//! A result that is NaN stays NaN; which NaN it is (its sign and payload) is not
+//! promised.
 //!
 //! A minimum or maximum is not listed (a NaN term decides it), nor a fold
 //! from the top of its window, nor a box larger than the analysis evaluates
@@ -330,6 +341,11 @@ impl TapeBuilder<'_> {
         let mut exprs = Vec::with_capacity(positions.len());
         let mut reads_of = Vec::with_capacity(positions.len());
         let mut guard_at = Vec::with_capacity(positions.len());
+        // Where every output cell drops the same terms, a guard per unknown
+        // factor is cheap enough to have one per cell, added to its sum.
+        let shared =
+            reduce == ReduceKind::Sum && pattern.as_ref().is_some_and(|p| p.axis.is_none());
+        let mut own: Vec<(Expr, Vec<usize>)> = Vec::new();
         // Arrays a guard looks through whole.
         let mut arrays: Vec<Expr> = Vec::new();
         for &p in &positions {
@@ -338,6 +354,13 @@ impl TapeBuilder<'_> {
                     if !arrays.contains(&array) {
                         arrays.push(array);
                     }
+                    continue;
+                }
+                if shared {
+                    let at = (0..n_win)
+                        .filter(|&w| an.fates[w] == Fate::Guarded(p))
+                        .collect();
+                    own.push((guard, at));
                     continue;
                 }
                 let reads = crate::binders::free_names(&guard, crate::binders::Binders::LOOP);
@@ -400,6 +423,13 @@ impl TapeBuilder<'_> {
                 b.tuples_held = b.tuples_held.saturating_add(kept as u64);
                 b.lower_tuple_list(&spec, list, lo, shape, combine_op)?
             };
+            let kept_v = if own.is_empty() {
+                kept_v
+            } else {
+                let own = std::mem::take(&mut own);
+                let g = b.zero_or_nan_per_cell(own, out_names, lo, shape, window)?;
+                b.emit_bin(BinCode::Add, kept_v, g)?
+            };
             // Once per call, whether any dropped term is NaN: each guard
             // summed once over each distinct value of the indices it reads,
             // across every cell.
@@ -444,10 +474,6 @@ impl TapeBuilder<'_> {
                 }
             })
         });
-        #[cfg(test)]
-        if let Err(e) = &r {
-            eprintln!("DBG {e:?}");
-        }
         let v = r.ok()?;
         self.sparse_contractions += 1;
         Some(v)

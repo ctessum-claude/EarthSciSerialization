@@ -136,7 +136,8 @@ fn a_sum_with_many_terms_per_row_stays_whole() {
     check(&d);
 }
 
-/// The same terms for every output position: no table, literal positions.
+/// The same terms for every output position: no table, literal positions, and
+/// the guard of the dropped ones a sum per cell beside them, not a list.
 #[test]
 fn a_sum_that_keeps_the_same_terms_everywhere() {
     let mut t = [[0.0; TERMS]; ROWS];
@@ -144,7 +145,7 @@ fn a_sum_that_keeps_the_same_terms_everywhere() {
         row[3] = 2.0;
     }
     let d = doc(&t, fold("+", json!({"op": "*", "args": [k(), u()]})));
-    assert_eq!((fired(&d), folds(&d)), (1, 1));
+    assert_eq!((fired(&d), folds(&d)), (1, 0));
     check(&d);
 }
 
