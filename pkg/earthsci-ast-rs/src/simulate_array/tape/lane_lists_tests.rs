@@ -130,7 +130,10 @@ fn a_term_list_is_grouped_by_lanes_reversed() {
 #[test]
 fn lists_that_differ_between_lanes_keep_the_layout() {
     with_kept_permille(900, || {
-        let term = op("*", vec![at("k", &["c", "b", "e"]), pair()]);
+        let term = op(
+            "*",
+            vec![at("k", &["c", "b", "e"]), pair(), at("x", &["c", "a"])],
+        );
         let prog = program(doc(term, "c"), 1);
         assert!(opcount(&prog, "SegReduce") > 0);
         assert!(!prog.col_major);
