@@ -2899,7 +2899,7 @@ fn ab_small_boxes_run_in_their_own_executor() {
         let u = |i: serde_json::Value| json!({"op": "index", "args": ["u", i, "j"]});
         let term = json!({"op": "ifelse", "args": [
             {"op": ">", "args": [u(json!("i")), 0.1]},
-            {"op": "*", "args": [u(json!("i")), {"op": "exp", "args": [u(json!(2))]}]},
+            {"op": "*", "args": [u(json!(2)), {"op": "exp", "args": [u(json!("i"))]}]},
             {"op": "-", "args": [u(json!("i")), {"op": "index", "args": ["s", "i"]}]}
         ]});
         let doc = json!({
@@ -4930,13 +4930,78 @@ fn ab_sub_box_term_is_evaluated_once_per_axis_it_reads() {
         {"op": "*", "args": [0.5, ix("u", vec![json!("i")])]}]});
     let short =
         json!({"op": "+", "args": [{"op": "*", "args": [2.0, ix("u", vec![json!("i")])]}, 1.0]});
-    ab_check(doc(long.clone()), -2.0, 2.0);
-    ab_check(doc(short.clone()), -2.0, 2.0);
+    // One division costs as much as several additions.
+    let division = json!({"op": "/", "args": [1.0, {"op": "+", "args": [
+        ix("u", vec![json!("i")]), 3.0]}]});
+    // A rank-0 `faq` is already reduced once per axis it reads: what is left
+    // of the term is short.
+    let reduced = json!({"op": "*", "args": [2.0, {"op": "faq", "args": [], "output_idx": [],
+        "ranges": {"l": [1, n]},
+        "expr": {"op": "*", "args": [ix("u", vec![json!("i")]), ix("u", vec![json!("l")])]}}]});
+    for term in [&long, &short, &division, &reduced] {
+        ab_check(doc(term.clone()), -2.0, 2.0);
+    }
+    assert_eq!(sub_box_ops(doc(division)), 2, "the division runs over [n]");
+    assert_eq!(sub_box_ops(doc(reduced)), 0, "the scaled sum stays");
     assert!(sub_box_ops(doc(long)) >= 4, "the long term runs over [n]");
     assert_eq!(
         sub_box_ops(doc(short)),
         0,
         "the short term stays in the box"
+    );
+}
+
+/// A call that reads one axis of a two-axis box runs once per position of
+/// that axis; one whose body binds a loop symbol of the box's name stays in
+/// the box.
+#[test]
+fn ab_sub_box_call_runs_once_per_axis_it_reads() {
+    let n = 5i64;
+    let doc = |bound: &str| {
+        let sum = json!({"op": "faq", "args": [], "output_idx": [], "ranges": {bound: [1, 3]},
+            "expr": {"op": "*", "args": ["x", bound]}});
+        json!({
+            "esm": "2.0.0",
+            "metadata": {"name": "tape_sub_box_call"},
+            "models": {"M": {
+                "operators": {"series": {"params": ["x"],
+                    "body": {"op": "+", "args": [{"op": "exp", "args": ["x"]}, sum]}}},
+                "variables": {
+                    "u": {"type": "unknown", "shape": ["i"]},
+                    "P": {"type": "unknown", "shape": ["i", "j"]}
+                },
+                "equations": [
+                    {"lhs": "P", "rhs": {"op": "faq", "args": [], "output_idx": ["i", "j"],
+                        "ranges": {"i": [1, n], "j": [1, n]},
+                        "expr": {"op": "*", "args": ["j", {"op": "apply_operator", "args": [],
+                            "name": "series", "bindings": {"x": ix("u", vec![json!("i")])}}]}}},
+                    d_eq_with_rhs("u", n, json!({"op": "faq", "args": [], "output_idx": ["i"],
+                        "ranges": {"i": [1, n], "j": [1, n]},
+                        "expr": {"op": "*", "args": [-0.01,
+                            {"op": "index", "args": ["P", "i", "j"]}]}}))
+                ]
+            }}
+        })
+    };
+    let call_boxes = |d: serde_json::Value| -> Vec<Vec<usize>> {
+        let prog = taped(compile(d).build_tape_opts(&HashSet::new(), None)).0;
+        prog.instrs
+            .iter()
+            .filter_map(|i| match i {
+                Instr::Call { out, .. } => Some(prog.tables.slots[*out as usize].shape.to_vec()),
+                _ => None,
+            })
+            .collect()
+    };
+    for bound in ["l", "j"] {
+        ab_check(doc(bound), -2.0, 2.0);
+    }
+    let n = n as usize;
+    assert_eq!(call_boxes(doc("l")), [vec![n]], "the call runs over [n]");
+    assert_eq!(
+        call_boxes(doc("j")),
+        [vec![n, n]],
+        "the call stays in the box"
     );
 }
 

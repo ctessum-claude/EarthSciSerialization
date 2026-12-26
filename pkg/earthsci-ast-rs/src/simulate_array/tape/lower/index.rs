@@ -643,11 +643,11 @@ impl<'m> TapeBuilder<'m> {
     ///
     /// Applies to arithmetic, comparisons, unary maps, `ifelse` and operator
     /// references whose leaves are literals, the box's loop symbols, scalar
-    /// names, `index` reads of a named array or literal, and rank-0 `faq`s; anything else, or a term
-    /// that reads every axis or none, takes the full box. A term whose
-    /// lowering over the sub-box notes a fail-closed fault is lowered over
-    /// the full box instead, so every fault keeps its place in the oracle's
-    /// order.
+    /// names, `index` reads of a named array or literal, and rank-0 `faq`s;
+    /// anything else, or a term that reads every axis or none, takes the full
+    /// box. A term whose lowering over the sub-box notes a fail-closed fault
+    /// is lowered over the full box instead, so every fault keeps its place
+    /// in the oracle's order.
     pub(super) fn lower_on_sub_box(
         &mut self,
         node: &Arc<ExpressionNode>,
@@ -831,7 +831,8 @@ impl<'m> TapeBuilder<'m> {
 
     /// What one operation costs per element, in additions: a division, a
     /// power, a function or a call is as good as [`SUB_BOX_MIN_COST`] of
-    /// them.
+    /// them. A rank-0 `faq` costs nothing: it is reduced over the axes it
+    /// reads wherever it stands.
     fn op_cost(nd: &ExpressionNode) -> usize {
         match vec_op_code(&nd.op) {
             VecOp::Arith(BinCode::Div | BinCode::Pow | BinCode::Atan2) => SUB_BOX_MIN_COST,
@@ -843,7 +844,7 @@ impl<'m> TapeBuilder<'m> {
                 | UnCode::Not
                 | UnCode::RoundF32,
             ) => 1,
-            VecOp::Unary(_) | VecOp::Aggregate => SUB_BOX_MIN_COST,
+            VecOp::Unary(_) => SUB_BOX_MIN_COST,
             VecOp::Unsupported if nd.op == crate::operator_refs::APPLY_OP => SUB_BOX_MIN_COST,
             VecOp::Arith(_) | VecOp::Cmp(_) | VecOp::Neg | VecOp::Ifelse => 1,
             _ => 0,
