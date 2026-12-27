@@ -228,8 +228,7 @@ end
         rhs!(du, cp, ws, du, aux, prob.p, 0.0, fs, C)
         slots = Set(_cp_slots_on(L, cell))
         @test all(s -> _cp_bits(du[s]) == _cp_bits(s in slots ? whole[s] : u[s]), eachindex(du))
-        @test length(ws.u) == 4 * lane_layout(cp.lanes).n_u
-        @test length(ws.du) == length(ws.u)
+        @test length(ws.offsets) == 4
     end
 
     @testset "nested operator bindings keep their own lane and scalar values" begin
@@ -1195,7 +1194,7 @@ end
     whole = rhs!(zeros(n), prog, rhs_workspace(prog), u, Float64[], prob.p, 0.0, fs)
     @test isequal(rhs!(zeros(n), prog, rhs_workspace(prog), stale, Float64[], prob.p, 0.0, fs), whole)
     cp = cell_program(prog, ["x", "y"]; chunk = 5)
-    @test [length(c) for c in (cp.u, cp.du)] == [1, 3]
+    @test [sum(x -> length(x.at), c) for c in (cp.u, cp.du)] == [1, 3]
     C = Int32[c[d] for d in 1:2, c in vec(collect(Iterators.product(1:3, 1:4)))]
     @test isequal(rhs!(zeros(n), cp, rhs_workspace(cp), stale, Float64[], prob.p, 0.0, fs, C), whole)
     lp = lanes(prog, :cells, ["x", "y"]; chunk = 5)

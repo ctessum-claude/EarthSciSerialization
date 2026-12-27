@@ -2837,29 +2837,39 @@ function _lane_chunk!(
         du, lp::LaneProgram, ws::RhsWorkspace, u, aux, p, t, L::Int,
         s0::Int, m::Int, w::Int
     )
-    U = ws.u
-    for (plans, buf) in ((lp.uread, u), (lp.acopy, aux))
-        for pl in plans
-            @inbounds for e in eachindex(pl.slot1)
-                base = (pl.offset + e - 1) * L + s0
-                s1 = pl.slot1[e]
-                for c in 1:w
-                    U[s1 + (c - 1) * pl.lstride] = buf[base + (c <= m ? c : 1)]
-                end
+    _lane_copy_in!(ws.u, u, lp.uread, L, s0, m, w)
+    _lane_copy_in!(ws.u, aux, lp.acopy, L, s0, m, w)
+    # The lane buffers are per-call inputs: no memoized value reads one
+    # (`_range_lane_inputs`), so a chunk leaves every cadence stamp standing.
+    _lane_geometry!(lp, ws, w)
+    _ws_eval!(ws, p, t)
+    _lane_copy_out!(du, ws.du, lp.ucopy, L, s0, m)
+    return nothing
+end
+
+# The values of lanes `s0+1 … s0+m` between a buffer in the lane layout of `L`
+# lanes and the internal layout, whose lanes past `m` take the first one's. A
+# buffer in another layout has methods of its own (`_AtCells`, range/cells.jl).
+function _lane_copy_in!(U, buf::AbstractVector, plans::Vector{_LaneCopy}, L::Int, s0::Int, m::Int, w::Int)
+    for pl in plans
+        @inbounds for e in eachindex(pl.slot1)
+            base = (pl.offset + e - 1) * L + s0
+            s1 = pl.slot1[e]
+            for c in 1:w
+                U[s1 + (c - 1) * pl.lstride] = buf[base + (c <= m ? c : 1)]
             end
         end
     end
-    # The lane buffers are per-call inputs: no memoized value reads one
-    # (`_range_lane_inputs`), so a chunk leaves every cadence stamp standing.
-    D = ws.du
-    _lane_geometry!(lp, ws, w)
-    _ws_eval!(ws, p, t)
-    @inbounds for pl in lp.ucopy
-        for e in eachindex(pl.slot1)
+    return nothing
+end
+
+function _lane_copy_out!(buf::AbstractVector, D, plans::Vector{_LaneCopy}, L::Int, s0::Int, m::Int)
+    for pl in plans
+        @inbounds for e in eachindex(pl.slot1)
             base = (pl.offset + e - 1) * L + s0
             s1 = pl.slot1[e]
             for c in 1:m
-                du[base + c] = D[s1 + (c - 1) * pl.lstride]
+                buf[base + c] = D[s1 + (c - 1) * pl.lstride]
             end
         end
     end

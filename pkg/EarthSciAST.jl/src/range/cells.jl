@@ -13,23 +13,25 @@
 # over exactly the cell sets is one element per lane, a state over more a
 # column per lane; a state that does not carry every cell set is left out when
 # the program neither reads it nor writes it anything but zero, and a call
-# does not write it. A call gathers the cells from the whole-domain inputs into
-# the lane layout, evaluates them, and scatters the lanes back.
+# does not write it. A call copies the cells from the whole-domain inputs to the
+# lane program's own memory, evaluates them, and copies the lanes back.
 
-# Where a lane block's values sit in the whole-domain layout: per element of
-# its column (in the lane layout's element order) the whole-domain slot at the
-# cell sets' first indices, and each cell set's whole-domain stride and
-# storage origin.
+# Where values sit in the internal layout of the lane program and in the
+# whole-domain one, for all blocks with the same strides: `at[e]` is lane 1's
+# internal slot of element `e`, `lstride` the step from lane to lane, and
+# `slots[e]` the whole-domain slot of the element at index zero of every cell
+# set, so that at a cell it is that plus the cell's indices times `strides`.
 struct _CellCopy
-    offset::Int                       # in the lane layout, in units of lanes
-    column::Vector{Int}
     strides::Vector{Int}
-    origins::Vector{Int}
+    lstride::Int
+    at::Vector{Int}
+    slots::Vector{Int}
 end
 
-function _CellCopy(whole::TileBlock, offset::Int, sets::Vector{String}, what)
+# Add to `copies` the block `whole` that `lane` copies.
+function _cell_copy!(copies::Vector{_CellCopy}, whole::TileBlock, lane::_LaneCopy, sets::Vector{String}, what)
     strides = zeros(Int, length(sets))
-    origins = ones(Int, length(sets))
+    base = whole.base
     inner = Tuple{Int, UnitRange{Int}}[]
     for (d, s) in enumerate(whole.sets)
         k = findfirst(==(s), sets)
@@ -37,7 +39,7 @@ function _CellCopy(whole::TileBlock, offset::Int, sets::Vector{String}, what)
             push!(inner, (whole.strides[d], whole.storage[d]))
         else
             strides[k] = whole.strides[d]
-            origins[k] = first(whole.storage[d])
+            base -= first(whole.storage[d]) * whole.strides[d]
         end
     end
     all(s -> s in whole.sets, sets) || throw(
@@ -47,19 +49,62 @@ function _CellCopy(whole::TileBlock, offset::Int, sets::Vector{String}, what)
         )
     )
     # The column, first inner axis fastest (the lane layout's order).
-    column = Int[whole.base]
+    column = Int[base]
     for (stride, r) in inner
         column = Int[c + j * stride for j in 0:(length(r) - 1) for c in column]
     end
-    return _CellCopy(offset, column, strides, origins)
+    k = findfirst(c -> c.strides == strides && c.lstride == lane.lstride, copies)
+    k === nothing && (push!(copies, _CellCopy(strides, lane.lstride, Int[], Int[])); k = length(copies))
+    append!(copies[k].at, lane.slot1)
+    append!(copies[k].slots, column)
+    return copies
 end
 
-@inline function _cell_offset(c::_CellCopy, cells::AbstractMatrix, l::Int)
-    o = 0
-    @inbounds for k in eachindex(c.strides)
-        o += (Int(cells[k, l]) - c.origins[k]) * c.strides[k]
+# A whole-domain buffer as the lane program's call sees it: lane `l` is the
+# cell `cells[:, l]` of it. `offsets` is the call's scratch.
+struct _AtCells{B, C}
+    buf::B
+    copies::Vector{_CellCopy}
+    cells::C
+    offsets::Vector{Int}
+end
+
+# How far lanes `s0+1 … s0+w` are from index zero, those past `m` as the first.
+@inline function _cell_offsets!(x::_AtCells, c::_CellCopy, s0::Int, m::Int, w::Int)
+    @inbounds for l in 1:w
+        o = 0
+        for k in eachindex(c.strides)
+            o += Int(x.cells[k, s0 + (l <= m ? l : 1)]) * c.strides[k]
+        end
+        x.offsets[l] = o
     end
-    return o
+    return x.offsets
+end
+
+function _lane_copy_in!(U, x::_AtCells, ::Vector{_LaneCopy}, ::Int, s0::Int, m::Int, w::Int)
+    buf = x.buf
+    for c in x.copies
+        off, at, slots = _cell_offsets!(x, c, s0, m, w), c.at, c.slots
+        @inbounds for e in eachindex(at, slots)
+            for l in 1:w
+                U[at[e] + (l - 1) * c.lstride] = buf[slots[e] + off[l]]
+            end
+        end
+    end
+    return nothing
+end
+
+function _lane_copy_out!(x::_AtCells, D, ::Vector{_LaneCopy}, ::Int, s0::Int, m::Int)
+    buf = x.buf
+    for c in x.copies
+        off, at, slots = _cell_offsets!(x, c, s0, m, m), c.at, c.slots
+        @inbounds for e in eachindex(at, slots)
+            for l in 1:m
+                buf[slots[e] + off[l]] = D[at[e] + (l - 1) * c.lstride]
+            end
+        end
+    end
+    return nothing
 end
 
 """
@@ -85,13 +130,11 @@ end
     CellWorkspace
 
 Buffers for one [`CellProgram`](@ref) call: the lane program's workspace and
-the lane buffers of a batch.
+the place of each lane's cell in the whole-domain buffers.
 """
-mutable struct CellWorkspace{W}
+struct CellWorkspace{W}
     ws::W
-    u::Vector{Float64}
-    aux::Vector{Float64}
-    du::Vector{Float64}
+    offsets::Vector{Int}
 end
 
 """
@@ -118,19 +161,21 @@ Base.@nospecializeinfer function cell_program(@nospecialize(op::RhsProgram), set
         )
         vcat(whole.u, whole.aux)[k]
     end
-    all_u = _CellCopy[_CellCopy(find(b.name), b.offset, S, "state") for b in lay.u]
-    # A call gathers no state the program does not read (`state_reads`).
-    u = _CellCopy[c for (b, c) in zip(lay.u, all_u) if b.name in op.reads]
-    aux = _CellCopy[_CellCopy(find(b.name), b.offset, S, "auxiliary") for b in lay.aux]
+    u, aux, du = _CellCopy[], _CellCopy[], _CellCopy[]
     writes = Set{String}(op.writes)
-    du = _CellCopy[c for (b, c) in zip(lay.u, all_u) if b.name in writes]
+    for (b, plan) in zip(lay.u, lp.ucopy)
+        # A call gathers no state the program does not read (`state_reads`).
+        b.name in op.reads && _cell_copy!(u, find(b.name), plan, S, "state")
+        b.name in writes && _cell_copy!(du, find(b.name), plan, S, "state")
+    end
+    foreach((b, plan) -> _cell_copy!(aux, find(b.name), plan, S, "auxiliary"), lay.aux, lp.acopy)
     return CellProgram(lp, S, copy(lp.exts), u, aux, du, whole.n_u, whole.n_aux)
 end
 
 pass_records(cp::CellProgram) = pass_records(cp.lanes)
 
 rhs_workspace(cp::CellProgram) =
-    CellWorkspace(rhs_workspace(cp.lanes), Float64[], Float64[], Float64[])
+    CellWorkspace(rhs_workspace(cp.lanes), zeros(Int, cp.lanes.C))
 
 """
     rhs!(du, cp::CellProgram, cw::CellWorkspace, u, aux, p, t, fs, cells) -> du
@@ -169,32 +214,11 @@ function rhs!(
     aux = Base.mightalias(du, aux) ? copy(aux) : aux
     p = p isa AbstractArray && Base.mightalias(du, p) ? copy(p) : p
     cells = Base.mightalias(du, cells) ? copy(cells) : cells
-    lay = lane_layout(cp.lanes)
-    chunk = min(cp.lanes.C, n)
-    resize!(cw.u, lay.n_u * chunk)
-    resize!(cw.aux, lay.n_aux * chunk)
-    resize!(cw.du, lay.n_u * chunk)
-    for first in 1:chunk:n
-        batch = @view cells[:, first:min(first + chunk - 1, n)]
-        m = size(batch, 2)
-        for (copies, src, dst) in ((cp.u, u, cw.u), (cp.aux, aux, cw.aux))
-            for c in copies, l in 1:m
-                off = _cell_offset(c, batch, l)
-                @inbounds for (e, slot) in enumerate(c.column)
-                    dst[(c.offset + e - 1) * m + l] = src[slot + off]
-                end
-            end
-        end
-        bu = @view cw.u[1:(lay.n_u * m)]
-        baux = @view cw.aux[1:(lay.n_aux * m)]
-        bdu = @view cw.du[1:(lay.n_u * m)]
-        rhs!(bdu, cp.lanes, cw.ws, bu, baux, p, t, fs, batch, m)
-        for c in cp.du, l in 1:m
-            off = _cell_offset(c, batch, l)
-            @inbounds for (e, slot) in enumerate(c.column)
-                du[slot + off] = cw.du[(c.offset + e - 1) * m + l]
-            end
-        end
-    end
+    _check_workspace(cp.lanes.shared, cw.ws)
+    _check_parameters(cp.lanes.shared, p, "rhs!")
+    out = _AtCells(du, cp.du, cells, cw.offsets)
+    state = _AtCells(u, cp.u, cells, cw.offsets)
+    other = _AtCells(aux, cp.aux, cells, cw.offsets)
+    _lane_rhs!(out, cp.lanes, cw.ws, state, other, p, _ -> Float64(t), fs, cells, n, n)
     return du
 end
