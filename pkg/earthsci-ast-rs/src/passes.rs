@@ -494,7 +494,9 @@ impl PassSwitches {
     /// program with a sum over several axes, or over a list of terms, is stored
     /// axis-reversed. The row is the lanes of a lane program; such a sum then
     /// runs a row at a time, at a fixed cost per row, which a short row does not
-    /// earn back. A program without one is reversed at any length.
+    /// earn back. Where such sums are made only once, and none at each call,
+    /// the row is the first axis of the largest state block. A program without
+    /// one is reversed at any length.
     pub fn state_layout_min_row(&self) -> u32 {
         self.state_layout_min_row
     }

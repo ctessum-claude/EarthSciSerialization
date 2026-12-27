@@ -180,7 +180,10 @@ fn walks_in_order(prog: &TapeProgram, ins: &Instr) -> bool {
 /// Whether the rows of `prog` are long enough for its folds in logical order
 /// ([`walks_in_order`]) to be made row by row. The fold with the most terms at
 /// each call decides: it runs once per term over a row of its result's first
-/// logical axis, the lanes of a lane program, at a fixed cost per row.
+/// logical axis, the lanes of a lane program, at a fixed cost per row. Where
+/// every such fold is made once, when the program is built or its parameters
+/// change, none runs at each call, and the largest state block's first logical
+/// axis is the row: the work of a call runs over it.
 fn rows_pay(prog: &TapeProgram, min_row: usize) -> bool {
     let slots = &prog.tables.slots;
     prog.instrs[prog.section_range(Cadence::Continuous)]
@@ -194,7 +197,14 @@ fn rows_pay(prog: &TapeProgram, min_row: usize) -> bool {
             _ => None,
         })
         .max_by_key(|&(terms, _)| terms)
-        .and_then(|(_, out)| slots[out as usize].shape.first())
+        .map(|(_, out)| &slots[out as usize].shape[..])
+        .or_else(|| {
+            let blocks = prog.state_vars.iter().map(|v| &v.shape[..]);
+            blocks
+                .filter(|shape| !order_free(shape))
+                .max_by_key(|shape| shape.iter().product::<usize>())
+        })
+        .and_then(<[usize]>::first)
         .is_some_and(|&row| row >= min_row)
 }
 

@@ -172,3 +172,23 @@ fn grouped_terms_obey_each_lanes_runtime_mask() {
         )));
     });
 }
+
+/// A sum over several axes that is made once, when the program is built, does
+/// not decide for the calls: the states' lanes do.
+#[test]
+fn a_sum_made_once_leaves_the_choice_to_the_states_lanes() {
+    let weight = op("+", vec![op("*", vec![json!("a"), json!("b")]), json!("e")]);
+    let mut model = doc(weight, "a");
+    let rhs = &mut model["models"]["M"]["equations"][3]["rhs"]["expr"];
+    let fold = rhs.take();
+    *rhs = op("*", vec![at("x", &["c", "a"]), fold]);
+    let reversed = program(model.clone(), NC);
+    let once = |p: &TapeProgram| {
+        let calls = p.section_range(Cadence::Continuous);
+        let folds = |i: &Instr| matches!(i, Instr::Reduce { axes, .. } if axes.len() > 1);
+        p.instrs.iter().any(folds) && !p.instrs[calls].iter().any(folds)
+    };
+    assert!(once(&reversed));
+    assert!(reversed.col_major);
+    assert!(!program(model, NC + 1).col_major, "rows too short");
+}
