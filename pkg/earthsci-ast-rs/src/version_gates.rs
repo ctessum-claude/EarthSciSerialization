@@ -551,7 +551,7 @@ mod tests {
     }
 
     /// A template library is held to its own `esm` for declared `units` on
-    /// an expression node in a template body (esm-spec §4.8.5 item 6, §4.7),
+    /// an expression node in a template body (esm-spec §4.8.5, §4.7),
     /// as a root and a mounted leaf are.
     #[test]
     fn template_library_gets_the_const_units_gate() {

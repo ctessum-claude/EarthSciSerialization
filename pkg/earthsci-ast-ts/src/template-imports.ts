@@ -1580,7 +1580,7 @@ function resolveImportEntry(
   // Version gates on the target, judged against the library's own `esm`
   // (esm-spec §9.6.5, §4.7 "Each file is held to its own declared `esm`
   // version"): the template-machinery constructs, and declared `units` on an
-  // expression node in a template body (§4.8.5 item 6).
+  // expression node in a template body (§4.8.5).
   rejectExpressionTemplatesPreV04(raw)
   rejectTemplateImportsPreV08(raw)
   rejectConstUnitsPreV12(raw)

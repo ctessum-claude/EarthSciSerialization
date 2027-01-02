@@ -117,7 +117,7 @@ func TestVersionGateReadsTheMountedLeafsSolverBlock(t *testing.T) {
 
 // A template library is a file held to its own version too: a 1.1.0 library
 // whose template body carries a unit-bearing const is refused, whatever the
-// importing document declares (esm-spec §4.7, §4.8.5 item 6). A 1.2.0 library
+// importing document declares (esm-spec §4.7, §4.8.5). A 1.2.0 library
 // with the same body is imported.
 func TestVersionGateReadsTheTemplateLibrarysOwnVersion(t *testing.T) {
 	shared := filepath.Join(tiRepoRoot(t), "tests", "invalid", "version_gate_library_older_const_units.esm")

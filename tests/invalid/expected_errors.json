@@ -3974,7 +3974,7 @@
       }
     ],
     "is_valid": false,
-    "notes": "A template call has the unit of its expansion (esm-spec \u00a74.8.5 item 5); the to_ms body's const declares m*h/(mi*s), so the call is m/s against the declared kg."
+    "notes": "A template call has the unit of its expansion (esm-spec \u00a74.8.5); the to_ms body's const declares m*h/(mi*s), so the call is m/s against the declared kg."
   },
   "units_const_unparseable.esm": {
     "reference": "lean",
@@ -4011,7 +4011,7 @@
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": false,
-    "notes": "Rejected at load with `const_units_version_too_old` (esm-spec \u00a74.8.5 item 6): declared units on a const node arrive at esm 1.2.0 and this document declares 1.1.0. Gated before schema validation so the author sees the version hint rather than a generic unknown-property error."
+    "notes": "Rejected at load with `const_units_version_too_old` (esm-spec \u00a74.8.5): declared units on a const node arrive at esm 1.2.0 and this document declares 1.1.0. Gated before schema validation so the author sees the version hint rather than a generic unknown-property error."
   },
   "units_const_additive_mismatch.esm": {
     "reference": "lean",
@@ -4061,7 +4061,7 @@
       }
     ],
     "is_valid": false,
-    "notes": "A template call has the unit of its expansion (esm-spec \u00a74.8.5 item 5), so an unresolvable declared unit on a const in the called body is unit_parse_error at the calling equation's expression field (\u00a74.8.5 item 2)."
+    "notes": "A template call has the unit of its expansion (esm-spec \u00a74.8.5), so an unresolvable declared unit on a const in the called body is unit_parse_error at the calling equation's expression field (\u00a74.8.5 item 2)."
   },
   "units_sum_undeterminable_operand_mismatch.esm": {
     "reference": "lean",
@@ -4563,7 +4563,7 @@
     "structural_errors": [],
     "is_valid": false,
     "resolver_error_code": "const_units_version_too_old",
-    "notes": "The 1.2.0 document imports tests/fixtures/version_gate/library_v110_const_units.esm, a 1.1.0 template library whose template body carries a unit-bearing `const`. A template library is a file held to its own declared version (esm-spec \u00a74.7, \u00a74.8.5 item 6), so the import is rejected although the importing document is new enough."
+    "notes": "The 1.2.0 document imports tests/fixtures/version_gate/library_v110_const_units.esm, a 1.1.0 template library whose template body carries a unit-bearing `const`. A template library is a file held to its own declared version (esm-spec \u00a74.7, \u00a74.8.5), so the import is rejected although the importing document is new enough."
   },
   "version_gate_newer_mounts_older_const_units.esm": {
     "reference": "lean",

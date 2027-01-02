@@ -230,7 +230,7 @@ never a literal: `ERROR_CODES` owns the values, this tuple records which codes
 belong to this exception. Keep it in step with the raise sites.
 """
 const _KNOWN_DIAGNOSTIC_CODES = (
-    # esm-spec §4.8.5 item 6: declared `units` on an expression node need
+    # esm-spec §4.8.5: declared `units` on an expression node need
     # esm >= 1.2.0 (`_VERSION_GATES`, resolve.jl).
     ERROR_CODES.CONST_UNITS_VERSION_TOO_OLD,
     # esm-spec §6.3.2: `lb` / `ub` on a variable need esm >= 2.1.0, and a

@@ -2034,7 +2034,7 @@ function _literal_unit(v, var_units)
 end
 
 # ---------------------------------------------------------------------------
-# TEMPLATE REFERENCES (esm-spec §4.8.5 item 5, §9.6.4 rule 2).
+# TEMPLATE REFERENCES (esm-spec §4.8.5, §9.6.4 rule 2).
 #
 # A reference has the unit of its expansion, and the engine judges it without
 # expanding: the unit of a reference is the unit of its instance's prepared
@@ -3039,7 +3039,7 @@ end
     reject_const_units_pre_v12(raw_data)
 
 Reject declared `units` on any expression node in a document declaring `esm` <
-1.2.0 (esm-spec §4.8.5 item 6), naming the first offending node. Runs on the raw
+1.2.0 (esm-spec §4.8.5), naming the first offending node. Runs on the raw
 JSON before schema validation, like [`reject_solver_pre_v11`](@ref).
 The rule is the `const_units` row of [`_VERSION_GATES`](@ref).
 """

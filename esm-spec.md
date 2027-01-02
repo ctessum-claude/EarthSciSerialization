@@ -2779,7 +2779,7 @@ Illustration, with `x`, `y` in `m`, `z` in `kg`, `θ` in `rad` and `T` in `K`:
 
 **Also normative (not in Lean).**
 
-- **A call of a defined operator** (`apply_operator`, or a resolved call). The referenced definition's **unit expression** (§9.6.12), evaluated by this table with each parameter standing for the unit of what the reference binds to it (a parameter bound to an axis name stands for that coordinate's unit); trailing operands that no parameter of the expression names do not enter it. A definition without a unit expression has the unit of its body, inferred by this table per instance without evaluating anything.
+- **A call of a defined operator** (`apply_operator`, or a resolved call). The referenced definition's **unit expression** (§9.6.12), evaluated by the rules of this section with each parameter standing for the unit of what the reference binds to it (a parameter bound to an axis name stands for that coordinate's unit); trailing operands that no parameter of the expression names do not enter it. A definition without a unit expression has the unit of its body, inferred by the same rules per instance without evaluating anything.
   Lean reads the unit of the expanded body instead.
 - **`partial` and `integral`.** Their unit is the fixed one of §4.2, whether or not a
   definition resolves the call, and a definition that resolves it must agree with it
@@ -2892,7 +2892,7 @@ Illustration. Under this rule `x [m] + 1` is a mismatch. `0.5 * y [m]` has unit 
 
 - Every binding emits the warning at warning severity, as a unit warning. Its message names the site's pointer, the bare literals involved where they can be determined (at least the nonzero literals of the site), and the mismatch the dimensionless-literal rule found, which states the unit the check needed. It also points at the repair, `const(value, units "...")` (§4.8.5).
 
-**A future version of EarthSciAST makes the dimensionless-literal rule the rule.** These warnings then become `unit_dimension_mismatch` errors (§4.8.4), and items 1 and 2 above replace the neutral-literal text of §4.8.3–§4.8.5. An author clears a warning now by writing the unit the literal carries: `T - const(273.15, units "K")`, `P_pa / const(101325, units "Pa/atm")`, `exp(-const(1370, units "K") / T)`. Where a literal really is a pure number and the warning is for the quantity next to it (`dx [m] = 1 / 64`), the left-hand side's unit belongs on a `const` instead: `dx = const(0.015625, units "m")`.
+**A future version of EarthSciAST makes the dimensionless-literal rule the rule.** These warnings then become `unit_dimension_mismatch` errors (§4.8.4), and that rule replaces the neutral literal of §4.8.3–§4.8.5. An author clears a warning now by writing the unit the literal carries: `T - const(273.15, units "K")`, `P_pa / const(101325, units "Pa/atm")`, `exp(-const(1370, units "K") / T)`. Where a literal really is a pure number and the warning is for the quantity next to it (`dx [m] = 1 / 64`), the left-hand side's unit belongs on a `const` instead: `dx = const(0.015625, units "m")`.
 
 **No version bump.** The warning adds a diagnostic and changes no document's shape or validity, so it applies to a document of any declared `esm` version and arrives without a version bump, as purely additive changes do. The rule change, when it arrives in a future version of EarthSciAST, is a breaking change and is announced as one.
 

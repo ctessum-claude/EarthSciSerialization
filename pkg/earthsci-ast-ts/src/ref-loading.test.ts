@@ -345,7 +345,7 @@ describe('a mounted leaf runs every version gate on its own esm', () => {
     ['version_gate_newer_mounts_older_const_units.esm', 'const_units_version_too_old'],
     ['version_gate_newer_mounts_older_solver.esm', 'solver_version_too_old'],
     // A template library is a file held to its own version too (esm-spec §4.7,
-    // §4.8.5 item 6).
+    // §4.8.5).
     ['version_gate_library_older_const_units.esm', 'const_units_version_too_old'],
   ])('rejects %s with %s', async (name, code) => {
     expect(await codeOf(fixturesDir('invalid', name))).toBe(code)
