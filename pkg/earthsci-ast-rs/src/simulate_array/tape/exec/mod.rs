@@ -343,7 +343,7 @@ pub(super) struct Scratch {
 #[derive(Default)]
 pub(super) struct FuncContexts {
     /// Those of the calls that run at every call of the program. Each holds
-    /// its slab, with its primed values, from one run to the next.
+    /// its primed values from one run to the next.
     kept: Vec<Option<Box<FuncFrames>>>,
     /// Those of the calls of its CONST and SEGMENT sections: each is lent a
     /// slab for a run ([`lent`]). In a context that is itself lent its slab,
@@ -381,7 +381,9 @@ impl FuncContexts {
     /// Put back what [`Self::take`] gave for the same `f` and `keep`.
     pub(super) fn put(&mut self, f: usize, keep: bool, mut ff: Box<FuncFrames>) {
         if !keep {
-            ff.give_back(self.recurs);
+            ff.give_back();
+        } else if ff.borrows && !ff.lent {
+            ff.give_slab();
         }
         let lent = ff.lent;
         self.of(lent)[f] = Some(ff);
@@ -403,23 +405,27 @@ impl FuncContexts {
 /// for one call or for the frames of a batched execution
 /// ([`super::batch`]): frame `k`'s slots live at `k * frame_len` in the
 /// context's slab, laid out alike, so the frames share the decoded scalar
-/// code, the index tables and the scratch. Frame 0 also runs a lone call.
+/// code, the index tables and the scratch, as they do the kept values
+/// ([`super::KEPT`]). Frame 0 also runs a lone call.
 pub(super) struct FuncFrames {
     pub(super) ctx: Box<TapeCtx>,
-    /// The slab is lent for a run ([`lent`]), not the context's own.
+    /// Nothing is kept from one run to the next: the slab and the kept
+    /// values are lent for a run ([`lent`]).
     pub(super) lent: bool,
-    /// The current slab came from the pool and has not grown.
-    pooled: bool,
+    /// The slab is lent for a run, not the context's own: so it is for a
+    /// `lent` context, and for one that ever needed more than [`lent::OWN`].
+    borrows: bool,
+    /// What [`lent::take`] said of the slab and of the kept values.
+    keep_slab: bool,
+    keep_kept: bool,
     /// The slab length of one frame.
     pub(super) frame_len: usize,
     #[cfg(test)]
     pub(super) measured_slab: Option<MeasuredSlab>,
-    /// The frames that hold the CONST values, once frame 0 does.
-    pub(super) cap: usize,
     /// Whether the CONST section has run. A function's CONST section reads
     /// no argument (a scalar argument, an array argument and the time are
-    /// CONTINUOUS inside a function), so it runs once, in frame 0; a frame
-    /// added later starts as a copy of frame 0.
+    /// CONTINUOUS inside a function), so it runs once, in frame 0, and every
+    /// frame reads its values.
     pub(super) primed: bool,
     /// The arguments of the calls being executed, frame by frame.
     pub(super) args: FrameArgs,
@@ -520,11 +526,12 @@ impl FuncFrames {
         FuncFrames {
             ctx,
             lent,
-            pooled: false,
-            frame_len: prog.slab.total_elems,
+            borrows: lent,
+            keep_slab: false,
+            keep_kept: false,
+            frame_len: prog.slab.recycled_elems,
             #[cfg(test)]
             measured_slab: frame_measurement().map(|counts| MeasuredSlab { counts, elems: 0 }),
-            cap: 1,
             primed: false,
             args: FrameArgs::default(),
             by_instr,
@@ -539,34 +546,40 @@ impl FuncFrames {
     /// Take the slab back from a context whose call has returned, and from the
     /// contexts of its body's calls. Nothing in it is kept: the next run
     /// primes the context again, as it would a new one.
-    fn give_back(&mut self, recurs: bool) {
+    fn give_back(&mut self) {
         #[cfg(test)]
         RETURNS.set(RETURNS.get() + 1);
+        self.give_slab();
         let exec = &mut self.ctx.exec;
-        lent::give(std::mem::take(&mut exec.slab), recurs || self.pooled);
+        lent::give(std::mem::take(&mut exec.kept), self.keep_kept);
         exec.invalid_forcing.fill(false);
         self.primed = false;
-        self.cap = 1;
-        #[cfg(test)]
-        if let Some(slab) = &mut self.measured_slab {
-            slab.resize(0);
-        }
         for ff in exec.scratch.funcs.lent.iter_mut().flatten() {
             // Nested priming calls already returned their own subtrees.
             if ff.primed {
-                ff.give_back(recurs);
+                ff.give_back();
             }
         }
     }
 
-    /// Where frame `k`'s result (the function's one export) starts in the
-    /// context's slab.
+    /// Take back the slab of a context whose results have been read.
+    fn give_slab(&mut self) {
+        lent::give(std::mem::take(&mut self.ctx.exec.slab), self.keep_slab);
+        #[cfg(test)]
+        if let Some(slab) = &mut self.measured_slab {
+            slab.resize(0);
+        }
+    }
+
+    /// Where frame `k`'s result (the function's one export) starts.
     pub(super) fn result(&self, k: usize) -> *const f64 {
         let (_, result) = self.ctx.prog.exports[0];
         let exec = &self.ctx.exec;
-        exec.slab
-            .as_ptr()
-            .wrapping_add(k * self.frame_len + exec.slot_off[result as usize])
+        let off = exec.slot_off[result as usize];
+        match off & KEPT {
+            0 => exec.slab.as_ptr().wrapping_add(k * self.frame_len + off),
+            _ => exec.kept.as_ptr().wrapping_add(off & !KEPT),
+        }
     }
 }
 
@@ -577,8 +590,7 @@ impl FuncFrames {
 pub(super) struct FrameMeasurement {
     live: std::sync::atomic::AtomicUsize,
     peak: std::sync::atomic::AtomicUsize,
-    /// Constant-table elements copied into slabs: by [`Instr::ConstArray`]
-    /// and by a new batched frame copying frame 0's constants.
+    /// Constant-table elements [`Instr::ConstArray`] copied into slabs.
     const_copied: std::sync::atomic::AtomicUsize,
     segment_probes: std::sync::atomic::AtomicUsize,
     gathered_at_build: std::sync::atomic::AtomicUsize,
@@ -1686,9 +1698,9 @@ pub(in crate::simulate_array) fn run_tape_inputs(
     }
     // Refill the row-major state mirror: one strided pass per mirrored
     // variable block (column-major flat -> row-major at the same offset).
-    let mut mirror_pooled = false;
+    let mut keep_mirror = false;
     if mirror.state_rm.len() < mirror.len {
-        (mirror.state_rm, mirror_pooled) = lent::take(mirror.len);
+        (mirror.state_rm, keep_mirror) = lent::take(mirror.len, !exec.once);
     }
     let ways = call_ways(exec);
     for &i in &mirror.mirror_vars {
@@ -1721,9 +1733,9 @@ pub(in crate::simulate_array) fn run_tape_inputs(
 
     // The slab, of any values: the sections write before they read what the
     // executor does not keep. A call that panicked left its own here.
-    let mut pooled = false;
+    let mut keep_slab = false;
     if exec.slab.len() < exec.lent_len {
-        (exec.slab, pooled) = lent::take(exec.lent_len);
+        (exec.slab, keep_slab) = lent::take(exec.lent_len, !exec.once);
     }
 
     // Section invalidation: two integer compares per steady-state call.
@@ -1800,11 +1812,8 @@ pub(in crate::simulate_array) fn run_tape_inputs(
         prime_end + prog.n_rhs as usize
     };
     run_continuous(&env, prime_end..end, exec, dy);
-    lent::give(std::mem::take(&mut exec.slab), pooled || !exec.once);
-    lent::give(
-        std::mem::take(&mut mirror.state_rm),
-        mirror_pooled || !exec.once,
-    );
+    lent::give(std::mem::take(&mut exec.slab), keep_slab);
+    lent::give(std::mem::take(&mut mirror.state_rm), keep_mirror);
 }
 
 #[cfg(test)]

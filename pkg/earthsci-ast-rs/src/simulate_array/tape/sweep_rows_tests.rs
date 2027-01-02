@@ -744,7 +744,7 @@ fn call_doc(ni: i64, n: i64, floor: f64) -> Value {
     doc
 }
 
-fn table_sweep_doc(ni: i64, n: i64, len: usize, after_seed: Value) -> Value {
+pub(super) fn table_sweep_doc(ni: i64, n: i64, len: usize, after_seed: Value) -> Value {
     let mut doc = lane_doc(
         ni,
         n,

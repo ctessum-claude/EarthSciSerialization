@@ -1420,8 +1420,8 @@ pub(super) unsafe fn exec_calls(
 
 /// Whether the values of the context of the call or sweep at `pc` outlive it.
 /// A call in the CONTINUOUS section, which runs again at every call of
-/// `prog`, keeps its function's slab, its frames, its primed CONST values and
-/// those of the calls inside it for the next run. A call in the CONST or
+/// `prog`, keeps its function's primed CONST values and those of the calls
+/// inside it for the next run. A call in the CONST or
 /// SEGMENT section runs again only when the parameters or the forcing set
 /// change, and once it returns its result is in the caller's slot, so its
 /// context gives its slab back as it returns ([`super::lent`]). Kept, every
@@ -1515,10 +1515,11 @@ pub(super) unsafe fn run_frames(
         ctx,
         frame_len,
         lent,
-        pooled,
+        borrows,
+        keep_slab,
+        keep_kept,
         #[cfg(test)]
         measured_slab,
-        cap,
         primed,
         args,
         by_instr,
@@ -1575,15 +1576,17 @@ pub(super) unsafe fn run_frames(
         1
     };
     let mut no_dy: [f64; 0] = [];
-    // The slab of `n` frames: a run's first, or more than the last run had.
+    // The slab of `n` frames, of any values: a frame writes every slot it
+    // does not keep before it reads it. A call at every call of the program
+    // needs it again, one of a kept section if that section recurs.
+    let again = !*lent || exec.scratch.funcs.recurs;
     if exec.slab.len() < n * l {
-        if exec.slab.is_empty() && *lent {
-            (exec.slab, *pooled) = super::lent::take(n * l);
+        *borrows |= *lent || n * l > super::lent::OWN;
+        if *borrows {
+            super::lent::give(std::mem::take(&mut exec.slab), *keep_slab);
+            (exec.slab, *keep_slab) = super::lent::take(n * l, again);
         } else {
-            let old = exec.slab.len();
-            *pooled = false;
             exec.slab.resize(n * l, 0.0);
-            super::lent::spoil(&mut exec.slab[old..]);
         }
         #[cfg(test)]
         if let Some(slab) = measured_slab {
@@ -1591,23 +1594,18 @@ pub(super) unsafe fn run_frames(
         }
     }
     if !*primed {
+        let kept = prog.slab.kept_elems();
+        if exec.kept.len() < kept {
+            if *lent {
+                (exec.kept, *keep_kept) = super::lent::take(kept, again);
+            } else {
+                exec.kept = vec![0.0; kept];
+            }
+        }
         exec.frame_off = 0;
         run_range(&envs.get(0), 0..prime_end, exec, &mut no_dy);
         super::refill_primed(prog, exec, super::PrimedRefresh::All);
         *primed = true;
-    }
-    if *cap < n {
-        // Frame 0's CONST values are the new frames' too. Every other slot a
-        // frame writes before it reads it.
-        for st in prog.slab.storages.iter().filter(|st| st.dedicated) {
-            let values = st.offset..st.offset + st.elems;
-            for k in *cap..n {
-                exec.slab.copy_within(values.clone(), k * l + st.offset);
-            }
-        }
-        #[cfg(test)]
-        super::note_const_copied((n - *cap) * const_slab_elems(prog));
-        *cap = n;
     }
     if !*by_instr || (n == 1 && direct.is_none()) {
         for k in 0..n {
@@ -1634,13 +1632,14 @@ pub(super) unsafe fn run_frames(
             {
                 let super::TapeExec {
                     slab,
+                    kept,
                     slot_off,
                     scalar,
                     ..
                 } = &mut *exec;
                 for k in 0..n {
                     let env = &envs.get(k);
-                    let fs = frame_slab(slab, l, k, slot_off, slots);
+                    let fs = frame_slab(slab, kept, l, k, slot_off, slots);
                     // SAFETY: decoded against every frame's layout, the
                     // instructions before it have run in this frame, and
                     // this thread alone runs the frames.
@@ -1664,12 +1663,14 @@ pub(super) unsafe fn run_frames(
                 let len = calls_at(prog, pc);
                 let super::TapeExec {
                     slab,
+                    kept,
                     slot_off,
                     scratch,
                     ..
                 } = &mut *exec;
                 let frames = Frames {
                     slab,
+                    kept,
                     l,
                     slot_off,
                     slots,
@@ -1694,23 +1695,27 @@ pub(super) unsafe fn run_frames(
             Instr::Fused { spec } if fused_frames[*spec as usize] => {
                 let super::TapeExec {
                     slab,
+                    kept,
                     slot_off,
                     simd,
                     ..
                 } = &mut *exec;
+                let kept_len = kept.len();
+                let kept = kept.as_mut_ptr();
                 // The group that defines the result writes it into the
                 // callers' slots.
                 let to = direct
                     .filter(|&(at, _)| at == pc)
                     .map(|(_, o)| (o, &args.targets[..]));
                 let mut slab_of = |k: usize| {
-                    // SAFETY: the frames are disjoint windows of the slab;
-                    // the group reads and writes them through the handles
-                    // one frame's operands at a time.
+                    // SAFETY: the frames are disjoint windows of the slab,
+                    // and only read the kept values; the group reads and
+                    // writes them through the handles one frame's operands
+                    // at a time.
                     let p = unsafe { slab.as_mut_ptr().add(k * l) };
                     Slab::new(
                         unsafe { std::slice::from_raw_parts_mut(p, l) },
-                        &mut [],
+                        unsafe { std::slice::from_raw_parts_mut(kept, kept_len) },
                         slot_off,
                         slots,
                     )
@@ -1734,6 +1739,7 @@ pub(super) unsafe fn run_frames(
             ins if ins.may_run_on_worker() => {
                 let super::TapeExec {
                     slab,
+                    kept,
                     slot_off,
                     idx_tables,
                     simd,
@@ -1745,7 +1751,7 @@ pub(super) unsafe fn run_frames(
                     let env = &envs.get(k);
                     let cx = Cx {
                         env,
-                        slab: frame_slab(slab, l, k, slot_off, slots),
+                        slab: frame_slab(slab, kept, l, k, slot_off, slots),
                         idx_tables,
                         simd: *simd,
                         dy_home,
@@ -1789,15 +1795,17 @@ pub(super) unsafe fn run_frames(
     direct.is_some()
 }
 
-/// Frame `k`'s window of a function context's slab (`l` elements a frame).
+/// Frame `k`'s window of a function context's slab (`l` elements a frame),
+/// with the kept values, which all frames read.
 fn frame_slab<'a>(
     slab: &'a mut [f64],
+    kept: &'a mut [f64],
     l: usize,
     k: usize,
     slot_off: &'a [usize],
     slots: &[SlotDesc],
 ) -> Slab<'a> {
-    Slab::new(&mut slab[k * l..(k + 1) * l], &mut [], slot_off, slots)
+    Slab::new(&mut slab[k * l..(k + 1) * l], kept, slot_off, slots)
 }
 
 /// The environments of a batched execution's `n` frames, made on demand:
@@ -1831,6 +1839,7 @@ impl<'a> FrameEnvs<'a> {
 /// The frames of a batched execution's slab, for the calls its body makes.
 struct Frames<'a> {
     slab: &'a mut Vec<f64>,
+    kept: &'a mut Vec<f64>,
     l: usize,
     slot_off: &'a [usize],
     slots: &'a [SlotDesc],
@@ -1838,7 +1847,7 @@ struct Frames<'a> {
 
 impl Frames<'_> {
     fn get(&mut self, k: usize) -> Slab<'_> {
-        frame_slab(self.slab, self.l, k, self.slot_off, self.slots)
+        frame_slab(self.slab, self.kept, self.l, k, self.slot_off, self.slots)
     }
 }
 
@@ -2819,17 +2828,4 @@ unsafe fn run_split_share(op: &SplitOp, w: usize, ways: usize) {
             })
         },
     }
-}
-
-/// The slab elements `prog`'s [`Instr::ConstArray`]s fill: what a new
-/// batched frame copies from frame 0 besides its own values.
-#[cfg(test)]
-fn const_slab_elems(prog: &TapeProgram) -> usize {
-    prog.instrs
-        .iter()
-        .filter_map(|ins| match ins {
-            Instr::ConstArray { out, .. } => Some(prog.tables.slots[*out as usize].elems()),
-            _ => None,
-        })
-        .sum()
 }
