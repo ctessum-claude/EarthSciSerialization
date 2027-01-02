@@ -79,6 +79,7 @@ impl<'m> TapeBuilder<'m> {
                     seq: *seq,
                     path: Vec::new(),
                     what: FaultWhat::Every(m),
+                    positions: Vec::new(),
                     read: None,
                 });
             }
@@ -805,7 +806,7 @@ impl<'m> TapeBuilder<'m> {
         // A function is laid out like its caller: a caller with a function
         // that has no axis-reversed form stays row-major.
         let align_layout =
-            align_layout && passes.on(Pass::StateLayout) && funcs.borrow().all_reversible();
+            align_layout && passes.on(Pass::StateLayout) && funcs.borrow().all_reversible(passes);
         let funcs_fault = funcs.borrow().can_fault();
         let mut prog = self.assemble(exports);
         let mut counts = PassCounts::default();

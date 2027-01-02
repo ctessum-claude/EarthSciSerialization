@@ -1,19 +1,21 @@
-//! Fused groups over small boxes.
+//! Fused groups over small boxes, or over large ones in short runs.
 //!
 //! A call of a few lanes runs a group over a box of one to a few hundred
-//! elements. The chunked loops of [`super::fused`] then spend their time
-//! around the loops: each operand is resolved for each micro-op, each kernel
-//! has a loop per kind of operand, and each loop starts with a scalar part. A
-//! group over a small box is executed here instead: its operands are laid out
-//! in one table per piece of a run, every kernel is one loop over blocks of
-//! [`BLOCK`] elements, and the registers lie [`SHORT`] elements apart, so they
-//! share the nearest cache.
+//! elements, and a larger box may still be read in runs of a few lanes each.
+//! The chunked loops of [`super::fused`] then spend their time around the
+//! loops: each operand is resolved for each micro-op, each kernel has a loop
+//! per kind of operand, and each loop starts with a scalar part. Such a group
+//! is executed here instead: its operands are laid out in one table per piece
+//! of a run, every kernel is one loop over blocks of [`BLOCK`] elements, and
+//! the registers lie [`SHORT`] elements apart, so they share the nearest
+//! cache. [`runs_short`] decides.
 //!
 //! The kernels are the same scalar functions applied to the same elements in
 //! the same order, so every value has the bits the chunked loops give it.
 
 use super::super::super::scalar_ops::{with_bin_kernel, with_un_kernel};
 use super::super::super::{BinCode, UnCode};
+use super::super::fuse::for_each_operand;
 use super::super::ir::*;
 use super::super::positions::{Positions, copy_run};
 use super::fused::{
@@ -23,26 +25,65 @@ use smallvec::SmallVec;
 
 /// The most elements of a run executed at a time, and the distance between
 /// registers.
-pub(super) const SHORT: usize = 128;
+pub(crate) const SHORT: usize = 128;
 
 /// The elements a kernel computes at a time. A run is rounded up to whole
 /// blocks; what is computed past its end stays in the registers and is read by
 /// nothing.
-pub(super) const BLOCK: usize = 4;
+pub(crate) const BLOCK: usize = 4;
 
 type Block = [f64; BLOCK];
 
 /// What a group's micro-ops need to run here, worked out once per program.
 #[derive(Clone, Debug)]
 pub(crate) struct ShortCode {
+    /// The micro-ops, one list after the other.
     pub(super) ops: Vec<ShortOp>,
-    /// Outputs written by their micro-op on whole blocks.
-    pub(super) stored: SmallVec<[u64; 2]>,
+    /// What a piece runs ([`Piece::list`]): one list for the group, or those of
+    /// [`FusedSpec::by_row`].
+    pub(super) lists: Vec<ShortList>,
     /// How each input is found for a run.
     pub(super) inputs: Vec<InputAt>,
     /// Registers, the input registers included.
     pub(super) n_regs: usize,
     pub(super) group: GroupCode,
+}
+
+/// A list of micro-ops and where it leaves its results.
+#[derive(Clone, Debug)]
+pub(super) struct ShortList {
+    /// Its part of [`ShortCode::ops`].
+    pub(super) ops: std::ops::Range<usize>,
+    /// Outputs written by their micro-op on whole blocks.
+    stored: SmallVec<[u64; 2]>,
+    /// The register of each output.
+    pub(super) outs: SmallVec<[GroupIx; 2]>,
+    /// The register a reduction folds (0 for none).
+    pub(super) reduce: GroupIx,
+    /// The inputs its micro-ops read.
+    reads: SmallVec<[u64; 2]>,
+}
+
+/// Bit `k` of `bits`.
+fn bit(bits: &[u64], k: usize) -> bool {
+    bits[k / 64] >> (k % 64) & 1 != 0
+}
+
+impl ShortList {
+    /// Whether output `k` still has to be copied from its register after a
+    /// piece, which is `whole` when it ends with a block.
+    #[inline(always)]
+    pub(super) fn copies(&self, k: usize, whole: bool) -> bool {
+        !whole || !bit(&self.stored, k)
+    }
+
+    /// Whether the list needs input `i` of `fs` brought to its register. A
+    /// read at positions the group is given is made in any case, since it may
+    /// raise a fault.
+    #[inline(always)]
+    pub(super) fn loads(&self, fs: &FusedSpec, i: usize) -> bool {
+        fs.inputs[i].index.is_some() || bit(&self.reads, i)
+    }
 }
 
 /// The runs of a group and what surrounds its micro-ops, laid out for one
@@ -51,8 +92,10 @@ pub(crate) struct ShortCode {
 pub(super) struct GroupCode {
     pub(super) runs: Vec<FusedRun>,
     pub(super) pieces: Vec<Piece>,
-    /// Per input, how a read of the whole box goes through its plan.
-    pub(super) whole: Vec<Option<Positions>>,
+    /// Per input, how a read of the whole box goes through its plan: by
+    /// stretches of the box, from where each starts, leaving out the rows
+    /// whose list does not read the input.
+    pub(super) whole: Vec<Option<Vec<(usize, Positions)>>>,
     /// The inputs brought to a register before the micro-ops of a run.
     pub(super) loads: Vec<u16>,
     pub(super) fold: Option<FoldKernel>,
@@ -62,6 +105,8 @@ pub(super) struct GroupCode {
 #[derive(Clone, Debug)]
 pub(super) struct Piece {
     pub(super) run: usize,
+    /// Its list ([`ShortCode::lists`]).
+    pub(super) list: usize,
     pub(super) done: usize,
     pub(super) len: usize,
     /// Per entry of [`GroupCode::loads`], the read through its plan.
@@ -99,12 +144,51 @@ fn positions(plan: &ChunkGather, at: std::ops::Range<usize>) -> Option<Positions
     .map(Positions::of)
 }
 
-/// The most runs of a group [`run_group`] runs.
+/// The largest box that runs here whatever the length of its runs.
+const MAX_ELEMS: usize = 1024;
+
+/// The most runs of such a box.
 const MAX_RUNS: usize = 256;
 
-/// The largest box of such a group. A larger one spends little of its time
-/// around the loops.
-const MAX_ELEMS: usize = 1024;
+/// The most runs of a larger box. Each run has a piece laid out, and the gain
+/// goes down as they no longer fit the nearest cache: the same group of eight
+/// operations over runs of 112 elements takes 8% fewer instructions here at 128
+/// runs, 5% fewer at 512 and 1% more at 1,024.
+const MAX_SHORT_RUNS: usize = 1024;
+
+/// Whether the group runs here. A run is a stretch of the box over which
+/// every input advances by its own constant step.
+///
+/// The chunked loops take up a group anew for each run, and run it in loops
+/// that cost less per element than the blocks here. So for a box larger than
+/// [`MAX_ELEMS`] the length of its runs decides: it runs here when they are
+/// shorter than a piece on average. Measured in instructions over the groups
+/// of the chemistry column's documents with AVX2, by mean run length: 64
+/// elements 11 to 52% fewer here, 112 elements 1 to 43% fewer, 128 elements
+/// from 36% fewer to 30% more, about 256 elements 54% more in all.
+///
+/// A larger box with an input read through a position list stays with the
+/// chunked loops: at such run lengths its groups take from 34% fewer to 12%
+/// more here, so the length does not decide for them.
+///
+/// A group whose rows have lists of their own ([`FusedSpec::by_row`]) runs here
+/// whatever its size: the chunked loops run one list for all rows, and the pass
+/// that made the lists weighed them against those loops.
+pub(crate) fn runs_short(fs: &FusedSpec) -> bool {
+    if fs.by_row.is_some() {
+        return true;
+    }
+    let (elems, runs) = (fs.n_elems(), fs.schedule.n_runs);
+    if elems <= MAX_ELEMS {
+        return runs <= MAX_RUNS;
+    }
+    runs <= MAX_SHORT_RUNS
+        && elems < SHORT * runs
+        && fs
+            .inputs
+            .iter()
+            .all(|i| i.gather.is_none() && i.index.is_none())
+}
 
 /// Folds `c` values at box offset `at` into a group's reduction, whose shape
 /// is the second argument ([`FusedReduce`]'s `n_inner`, or its `trail`).
@@ -298,19 +382,20 @@ fn fold_kernel_of<F: Fn(f64, f64) -> f64 + Copy>(_: F, trail: bool) -> FoldKerne
 }
 
 impl GroupCode {
-    fn of(fs: &FusedSpec) -> GroupCode {
+    fn of(fs: &FusedSpec, lists: &[ShortList]) -> GroupCode {
         let runs = fs.schedule.expanded();
         let loads: Vec<u16> = (fs.inputs.iter().enumerate())
             .filter(|(_, inp)| inp.load_reg != GroupIx::MAX)
             .map(|(i, _)| i as u16)
             .collect();
         let mut pieces = Vec::new();
-        for (run, r) in runs.iter().enumerate() {
-            for done in (0..r.len as usize).step_by(SHORT) {
-                let len = (r.len as usize - done).min(SHORT);
-                let at = r.out_off as usize + done;
+        let mut add = |run: usize, from: usize, n: usize, list: usize| {
+            for done in (from..from + n).step_by(SHORT) {
+                let len = (from + n - done).min(SHORT);
+                let at = runs[run].out_off as usize + done;
                 pieces.push(Piece {
                     run,
+                    list,
                     done,
                     len,
                     reads: (loads.iter())
@@ -318,7 +403,47 @@ impl GroupCode {
                         .collect(),
                 });
             }
+        };
+        match &fs.by_row {
+            Some(b) => (b.stretches.iter()).for_each(|s| {
+                add(
+                    s.run as usize,
+                    s.from as usize,
+                    s.len as usize,
+                    s.list as usize,
+                );
+            }),
+            None => (runs.iter().enumerate()).for_each(|(k, r)| add(k, 0, r.len as usize, 0)),
         }
+        // The stretches of the box in which a list reads input `i`.
+        let read = |i: usize| -> Vec<std::ops::Range<usize>> {
+            if fs.by_row.is_none() {
+                return std::iter::once(0..fs.n_elems()).collect();
+            }
+            let mut at: Vec<_> = (pieces.iter().filter(|p| lists[p.list].loads(fs, i)))
+                .map(|p| {
+                    let from = runs[p.run].out_off as usize + p.done;
+                    from..from + p.len
+                })
+                .collect();
+            at.sort_unstable_by_key(|r| r.start);
+            at.dedup_by(|next, last| {
+                let joined = last.end == next.start;
+                if joined {
+                    last.end = next.end;
+                }
+                joined
+            });
+            at
+        };
+        let whole = (fs.inputs.iter().enumerate())
+            .map(|(i, inp)| {
+                let plan = inp.gather.as_deref().filter(|g| g.whole)?;
+                (read(i).into_iter())
+                    .map(|at| Some((at.start, positions(plan, at)?)))
+                    .collect()
+            })
+            .collect();
         let fold = fs.reduce.as_ref().map(|r| {
             let op = &r.op;
             macro_rules! k {
@@ -331,12 +456,7 @@ impl GroupCode {
         GroupCode {
             runs,
             pieces,
-            whole: (fs.inputs.iter())
-                .map(|inp| {
-                    let plan = inp.gather.as_deref().filter(|g| g.whole)?;
-                    positions(plan, 0..fs.n_elems())
-                })
-                .collect(),
+            whole,
             loads,
             fold,
         }
@@ -432,10 +552,10 @@ impl ShortCode {
         fs.short.get_or_init(|| ShortCode::of(fs)).as_ref()
     }
 
-    /// The code of `fs`, or `None` when its box is large or it has a micro-op
-    /// the chunked loops alone execute.
+    /// The code of `fs`, or `None` when the chunked loops run it: where
+    /// [`runs_short`] says no, or for a micro-op they alone execute.
     fn of(fs: &FusedSpec) -> Option<ShortCode> {
-        if fs.n_elems() > MAX_ELEMS || fs.schedule.n_runs > MAX_RUNS || !fs.scan_fuse.is_empty() {
+        if !runs_short(fs) || !fs.scan_fuse.is_empty() {
             return None;
         }
         let n_regs = fs.n_regs as usize + fs.n_load_regs as usize;
@@ -448,30 +568,64 @@ impl ShortCode {
             MRef::Scal(i) => (n_regs + i as usize) as u16,
             MRef::In(i) => (n_regs + fs.scalars.len() + i as usize) as u16,
         };
-        let mut ops = Vec::with_capacity(fs.micro.len());
-        for m in &fs.micro {
-            let (a, b, c, out) = match m {
-                MicroOp::Bin { a, b, out, .. } => (at(a), at(b), at(b), *out),
-                MicroOp::Bin2 { a, b, c, out, .. } => (at(a), at(b), at(c), *out),
-                MicroOp::Un { a, out, .. } | MicroOp::Neg { a, out } | MicroOp::Mov { a, out } => {
-                    (at(a), at(a), at(a), *out)
-                }
-                MicroOp::Select { cond, a, b, out } => (at(a), at(b), at(cond), *out),
-                MicroOp::Scan { .. } | MicroOp::Load { .. } => return None,
-            };
-            ops.push(ShortOp {
-                kernel: kernel(m)?,
-                a,
-                b,
-                c,
-                out,
-                direct: NONE,
+        let mut ops = Vec::new();
+        let mut lists = Vec::new();
+        let mut add = |micro: &[MicroOp],
+                       direct: &[(u32, u32)],
+                       outs: SmallVec<[GroupIx; 2]>,
+                       reduce: Option<GroupIx>| {
+            let first = ops.len();
+            let mut reads = SmallVec::from_elem(0, fs.inputs.len().div_ceil(64));
+            for m in micro {
+                let (a, b, c, out) = match m {
+                    MicroOp::Bin { a, b, out, .. } => (at(a), at(b), at(b), *out),
+                    MicroOp::Bin2 { a, b, c, out, .. } => (at(a), at(b), at(c), *out),
+                    MicroOp::Un { a, out, .. }
+                    | MicroOp::Neg { a, out }
+                    | MicroOp::Mov { a, out } => (at(a), at(a), at(a), *out),
+                    MicroOp::Select { cond, a, b, out } => (at(a), at(b), at(cond), *out),
+                    MicroOp::Scan { .. } | MicroOp::Load { .. } => return None,
+                };
+                for_each_operand(m, |r| {
+                    if let MRef::In(i) = *r {
+                        reads[i as usize / 64] |= 1 << (i % 64);
+                    }
+                });
+                ops.push(ShortOp {
+                    kernel: kernel(m)?,
+                    a,
+                    b,
+                    c,
+                    out,
+                    direct: NONE,
+                });
+            }
+            let mut stored = SmallVec::from_elem(0, fs.outputs.len().div_ceil(64));
+            for &(mi, k) in direct {
+                stored[k as usize / 64] |= 1 << (k % 64);
+                ops[first + mi as usize].direct = k as u16;
+            }
+            lists.push(ShortList {
+                ops: first..ops.len(),
+                stored,
+                outs,
+                reduce: reduce.unwrap_or(0),
+                reads,
             });
-        }
-        let mut stored = SmallVec::from_elem(0, fs.outputs.len().div_ceil(64));
-        for &(mi, k) in &fs.direct {
-            stored[k as usize / 64] |= 1 << (k % 64);
-            ops[mi as usize].direct = k as u16;
+            Some(())
+        };
+        match &fs.by_row {
+            Some(by_row) => {
+                for l in &by_row.lists {
+                    add(&l.micro, &l.direct, l.outputs.clone(), l.reduce)?;
+                }
+            }
+            None => add(
+                &fs.micro,
+                &fs.direct,
+                fs.outputs.iter().map(|o| o.0).collect(),
+                fs.reduce.as_ref().map(|r| r.reg),
+            )?,
         }
         let inputs = fs.inputs.iter().map(|inp| match inp.shifted_ix {
             None if inp.load_reg != GroupIx::MAX => InputAt::Register(inp.load_reg),
@@ -481,11 +635,11 @@ impl ShortCode {
             Some(s) => InputAt::Shifted(s),
         });
         Some(ShortCode {
-            ops,
-            stored,
             inputs: inputs.collect(),
             n_regs,
-            group: GroupCode::of(fs),
+            group: GroupCode::of(fs, &lists),
+            ops,
+            lists,
         })
     }
 }
@@ -577,7 +731,11 @@ unsafe fn run_group_body(g: &Group, scratch: &mut ShortScratch, regs: *mut f64) 
         // in the plan's source.
         unsafe {
             match &group.whole[f.input] {
-                Some(pos) => pos.read(f.src, f.dst),
+                Some(parts) => {
+                    for (at, pos) in parts {
+                        pos.read(f.src, f.dst.add(*at));
+                    }
+                }
                 None => (*f.gather).fill(f.src, 0, n, f.dst),
             }
         }
@@ -586,10 +744,14 @@ unsafe fn run_group_body(g: &Group, scratch: &mut ShortScratch, regs: *mut f64) 
     let reg = |r: GroupIx| regs.wrapping_add(r as usize * SHORT);
     for piece in &group.pieces {
         let run = &group.runs[piece.run];
+        let list = &code.lists[piece.list];
         let (done, len) = (piece.done, piece.len);
         let at = run.out_off as usize + done;
         for (&i, planned) in group.loads.iter().zip(&piece.reads) {
             let i = i as usize;
+            if !list.loads(fs, i) {
+                continue;
+            }
             let inp = &fs.inputs[i];
             let (src, dst) = (g.bases[i], reg(inp.load_reg));
             // SAFETY: each source is its input's live box, each position lies
@@ -632,10 +794,10 @@ unsafe fn run_group_body(g: &Group, scratch: &mut ShortScratch, regs: *mut f64) 
             bases: g.bases,
             outs: g.outs,
         };
-        unsafe { run_short(fs, code, scratch, regs, &r) };
+        unsafe { run_short(fs, code, list, scratch, regs, &r) };
         if let (Some(fold), Some(r)) = (group.fold, &fs.reduce) {
             let n = if r.trail != 1 { r.trail } else { r.n_inner };
-            unsafe { fold(g.red, n, at, r.init, reg(r.reg), len) };
+            unsafe { fold(g.red, n, at, r.init, reg(list.reduce), len) };
         }
     }
     true
@@ -682,7 +844,7 @@ struct Run<'a> {
     outs: &'a [(GroupIx, *mut f64)],
 }
 
-/// Run the micro-ops of `fs` over a piece of a run and store its outputs.
+/// Run the micro-ops `list` of `fs` over a piece of a run and store its outputs.
 ///
 /// # Safety
 /// The pointers of `run` hold the piece's elements, and `regs` holds `code.n_regs` registers [`SHORT`] elements apart, those of
@@ -691,6 +853,7 @@ struct Run<'a> {
 unsafe fn run_short(
     fs: &FusedSpec,
     code: &ShortCode,
+    list: &ShortList,
     scratch: &mut ShortScratch,
     regs: *mut f64,
     run: &Run,
@@ -749,7 +912,7 @@ unsafe fn run_short(
         };
     }
     let table = scratch.table.as_slice();
-    let ops = &code.ops[..];
+    let ops = &code.ops[list.ops.clone()];
     let straight = |ops: &[ShortOp]| {
         for op in ops {
             // SAFETY: every entry of the table holds the run's blocks, and the
@@ -771,9 +934,11 @@ unsafe fn run_short(
             }
         }
     };
-    // The spans no element of the run takes are stepped over.
+    // The spans no element of the run takes are stepped over. They are spans of
+    // the group's own list, which a row with a list of its own does not run.
+    let skips: &[MicroSkip] = if fs.by_row.is_some() { &[] } else { &fs.skips };
     let mut mi = 0;
-    for k in &fs.skips {
+    for k in skips {
         let from = k.at as usize;
         if from < mi || from >= ops.len() {
             continue;
@@ -794,8 +959,8 @@ unsafe fn run_short(
         }
     }
     straight(&ops[mi..]);
-    for (k, &(reg, out)) in run.outs.iter().enumerate() {
-        if !out.is_null() && (!whole || code.stored[k / 64] >> (k % 64) & 1 == 0) {
+    for (k, (&reg, &(_, out))) in list.outs.iter().zip(run.outs).enumerate() {
+        if !out.is_null() && list.copies(k, whole) {
             unsafe { copy_run(regs.add(reg as usize * SHORT), out.add(at), len) };
         }
     }

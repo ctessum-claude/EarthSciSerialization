@@ -7316,7 +7316,7 @@ runs through the ordinary binding adapters with the same golden.
 | `faq_stepped_ranges` | a `faq` range written `[start, step, stop]` (esm-spec §4.3.1): the values its symbol takes in the body, a filter, a gather, a nested `faq`, a join key and a derivative's indexed left-hand side, and the `1..n` numbering of an output axis over it |
 | `recurrence` | a causal self-reference along one index axis (esm-spec §4.3.1.1): the ordered sweep's values at zero tolerance, under every compiler each fixture's `required` map names (§5.19) |
 | `value_invention_geometry` | build-time value invention (a `distinct` producer over a ragged set, an `argmin` definition assignment, a bin-key candidate set) and polygon overlap areas (the `lib/geometry.esm` overlap-area definitions over unequal rings) feeding a right-hand side, every producer input a constant factor held in the document (esm-spec §4.2) |
-| `array_expression_forms` | esm-spec §4.3.5 `index` over a `reshape` / `transpose` / `concat` (an element of the operand at other subscripts), a positional §4.3.4 `broadcast` of anonymous operands, a §6.3.1 arrayed definition of an observed whose shape was never declared, and the §4.3.2 `makearray` extent (`1 … max stop` over the non-empty regions: a first region starting at 2 leaves an uncovered 0 at position 1, and an empty region's bound does not grow the array), and the zero a state or a computed array reads outside its extent (§5.5.5) |
+| `array_expression_forms` | esm-spec §4.3.5 `index` over a `reshape` / `transpose` / `concat` (an element of the operand at other subscripts), a positional §4.3.4 `broadcast` of anonymous operands, a §6.3.1 arrayed definition of an observed whose shape was never declared, the §4.3.2 `makearray` extent (`1 … max stop` over the non-empty regions: a first region starting at 2 leaves an uncovered 0 at position 1, and an empty region's bound does not grow the array), the zero a state or a computed array reads outside its extent (§5.5.5), and the array an operator application denotes as a region value (esm-spec §4.3.2, §9.6.11) |
 | `bool_and_or_reductions` | §5.6.1 scalar (rank-0) `bool_and_or` reductions: a crisp OR over the admitted terms, 0 when none is non-zero, under every compiler |
 | `runtime_gather_rounding` | a gather at a subscript known only at run time (esm-spec §4.3.3): the nearest integer with a half rounded away from zero (Rust's `f64::round`), and a non-finite subscript outside the array, where a state gather reads its zero ghost |
 | `native_model_shapes` | the shapes the downstream models need from `native`: computed and data-dependent subscripts, reversed / offset / clamped / mod-floor subscripts into const arrays, a rank-0 `faq` nested in an array `faq`, an `ifelse` with a scalar condition and branches of different shapes, an out-of-range const subscript no cell takes, an initial condition gathered from a const array, a `join` keyed on a computed observed (§5.5.8), an overlap-gated `faq`, and `polygon_intersection_area` in a `faq`; each as a state-free document and as one a right-hand side reads |
@@ -7958,6 +7958,15 @@ by case kind, and names each binding's test file.
    `whole_domain_time_fill` says which a binding does. Negative
    control: swapping two lanes' state inputs without swapping their cells MUST
    make the comparison fail.
+   **Shares of a total (Julia and Rust, bitwise).** `share_cases` lists
+   operators with 0-d states beside their lane sets. Beside each state whose
+   rule is a total stands an array state whose rule is the total's term at a
+   cell. A lane's share equals that array state's `G_k` at the lane's cell
+   bitwise, at every capacity, with lanes permuted, repeated and padded, and with
+   the 0-d state that rules read, and the time, different in each lane (`G_k` is
+   then evaluated at the lane's own). The shares of every cell, added in
+   column-major order, equal `G_k` of the total within `1e-14 · Σ |share|`. Each
+   rule that is not a total is refused with the code and the state named.
 5. **Element reads.** `element_reads` gives, at every cell of every output of
    `element_reads.esm`, exactly the elements the manifest lists, through an
    observed, a recurrence, an operator reference, the regions of a `makearray`,

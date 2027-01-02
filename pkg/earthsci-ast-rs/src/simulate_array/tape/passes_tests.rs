@@ -49,6 +49,12 @@ fn fixtures() -> Vec<(&'static str, Value, f64, f64)> {
             2.0,
         ),
         (
+            "recurrence",
+            super::sweep_rows_tests::two_axis_state_doc(),
+            -2.0,
+            2.0,
+        ),
+        (
             "scan",
             super::tests::makearray_scan_doc(7, 3, "from_bottom"),
             -2.0,
@@ -81,6 +87,18 @@ fn fixtures() -> Vec<(&'static str, Value, f64, f64)> {
         (
             "a covered region",
             super::covered_regions_tests::jacobian_entry_doc(),
+            -2.0,
+            2.0,
+        ),
+        (
+            "a sum over a table's reads",
+            super::table_sum_tests::doc(8, ["l", "e"], false),
+            -1.0,
+            6.0,
+        ),
+        (
+            "selects by position",
+            super::decided_tests::doc(40),
             -2.0,
             2.0,
         ),
@@ -222,9 +240,14 @@ fn each_backend_pass_off_keeps_the_oracle_bits() {
     assert!(failed.is_empty(), "{failed:#?}");
 }
 
-/// The passes that act on what another pass makes and so do not run without
-/// it, each with that pass; its summary in the registry says so.
-const NEEDS: [(&str, &str); 2] = [("taken_branch", "fuse"), ("sum_layout", "state_layout")];
+/// The passes that are a part of another one and so do not run without it, each
+/// with that pass; its summary in the registry says so. A later pass over what
+/// another one makes is none of them ([`AFTER_FUSION`]).
+const NEEDS: [(&str, &str); 3] = [
+    ("taken_branch", "fuse"),
+    ("sum_layout", "state_layout"),
+    ("sweep_layout", "state_layout"),
+];
 
 #[test]
 fn a_pass_switched_off_leaves_every_other_pass_running() {
@@ -252,6 +275,29 @@ fn a_pass_switched_off_leaves_every_other_pass_running() {
                 }
             }
         }
+    }
+}
+
+/// The passes that work on fused groups after `fuse` made them.
+const AFTER_FUSION: [&str; 1] = ["decided_select"];
+
+/// Without fusion such a pass still runs in every build, and finds nothing.
+#[test]
+fn a_pass_over_fused_groups_runs_without_fusion() {
+    for name in AFTER_FUSION {
+        let mut fired = 0;
+        for (label, doc, _, _) in fixtures() {
+            let mut compiled = compile(doc);
+            let of = |compiled: &ArrayCompiled| {
+                let r = records(compiled, true).into_iter().find(|r| r.name == name);
+                r.unwrap()
+            };
+            fired += of(&compiled).fired;
+            compiled.passes = PassSwitches::new().with("fuse", false).expect("a pass");
+            let off = of(&compiled);
+            assert_eq!((off.ran, off.fired), (true, 0), "{label}: {name}");
+        }
+        assert!(fired > 0, "{name}");
     }
 }
 

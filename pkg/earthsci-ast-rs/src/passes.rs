@@ -112,13 +112,16 @@ pub(crate) enum Pass {
     ScanReads,
     StateLayout,
     SumLayout,
+    SweepLayout,
     Reroll,
     Narrow,
     ReadAxes,
     SharedConstants,
+    TableSum,
     Prune,
     Fuse,
     TakenBranch,
+    DecidedSelect,
     CallBatching,
     SmallerBatches,
     KeptReach,
@@ -126,7 +129,7 @@ pub(crate) enum Pass {
 
 impl Pass {
     /// Every pass, in [`PASSES`] order.
-    pub(crate) const ALL: [Pass; 22] = [
+    pub(crate) const ALL: [Pass; 25] = [
         Pass::ProjectionPushdown,
         Pass::PowerLowering,
         Pass::Simplification,
@@ -139,13 +142,16 @@ impl Pass {
         Pass::ScanReads,
         Pass::StateLayout,
         Pass::SumLayout,
+        Pass::SweepLayout,
         Pass::Reroll,
         Pass::Narrow,
         Pass::ReadAxes,
         Pass::SharedConstants,
+        Pass::TableSum,
         Pass::Prune,
         Pass::Fuse,
         Pass::TakenBranch,
+        Pass::DecidedSelect,
         Pass::CallBatching,
         Pass::SmallerBatches,
         Pass::KeptReach,
@@ -173,7 +179,7 @@ const BOTH: &[&str] = &["tape", "xla"];
 /// Every pass of this binding, in the order a build runs them: the document
 /// passes first (esm-libraries-spec §2.5.14 fixes their names, order and
 /// defaults for every binding), then the tape's backend passes.
-pub const PASSES: [PassInfo; 22] = [
+pub const PASSES: [PassInfo; 25] = [
     PassInfo {
         name: "projection_pushdown",
         level: PassLevel::Document,
@@ -293,6 +299,16 @@ pub const PASSES: [PassInfo; 22] = [
                   count toward the minimum row length",
     },
     PassInfo {
+        name: "sweep_layout",
+        level: PassLevel::Backend,
+        // The emitter's loop keeps its array in the frame's own axis order.
+        backends: TAPE,
+        default_on: true,
+        may_change: PassEffect::Nothing,
+        summary: "extend axis reversal to programs with a recurrence, whose cells stay in \
+                  the order of their document (needs `state_layout`)",
+    },
+    PassInfo {
         name: "reroll",
         level: PassLevel::Backend,
         backends: TAPE,
@@ -329,6 +345,17 @@ pub const PASSES: [PassInfo; 22] = [
                   execution context, instead of copied into each context's storage",
     },
     PassInfo {
+        name: "table_sum",
+        level: PassLevel::Backend,
+        // How a processor's loops walk the box; an accelerator reads the table
+        // as its compiler arranges.
+        backends: TAPE,
+        default_on: true,
+        may_change: PassEffect::Nothing,
+        summary: "a sum of products with one factor read at a position of the innermost axis \
+                  reads it inside the sum instead of writing the reads over the whole box",
+    },
+    PassInfo {
         name: "prune",
         level: PassLevel::Backend,
         backends: TAPE,
@@ -361,6 +388,18 @@ pub const PASSES: [PassInfo; 22] = [
         summary: "inside a fused group, the operations only one operand of a select reads \
                   run as one span, which a chunk of elements skips when none of its \
                   elements takes that operand (needs `fuse`)",
+    },
+    PassInfo {
+        name: "decided_select",
+        level: PassLevel::Backend,
+        // A list of operations per row of a processor's loops: an accelerator
+        // program keeps one form for the whole box.
+        backends: TAPE,
+        default_on: true,
+        may_change: PassEffect::Nothing,
+        summary: "inside a fused group over short rows, a select whose condition the build \
+                  knows along a row is replaced there by the operand it takes, and what \
+                  nothing reads any more is left out (without `fuse` it finds nothing)",
     },
     PassInfo {
         name: "call_batching",

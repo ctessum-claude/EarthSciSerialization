@@ -86,7 +86,7 @@ pub(super) fn run_range(
 
     // The open recurrence sweep, if any: the `Sweep` instruction's position
     // and the 0-based frame cell its body is evaluating.
-    let mut sweep: Option<(usize, SmallVec<[usize; 4]>)> = None;
+    let mut sweep: Option<(usize, CallDims)> = None;
     // The open sweep runs scalar for one recurrence step, a row having
     // stopped there (see `rows`), and the steps after it go back to rows.
     let mut rows_resume = false;
@@ -138,7 +138,7 @@ pub(super) fn run_range(
                     .copied()
                     .unwrap_or_else(crate::precision::active);
                 let out = slab.slot(sw.out);
-                unsafe { *out.add(sw.flat(cell)) = prec.round(v) };
+                unsafe { *out.add(sw.flat(cell, prog.col_major)) = prec.round(v) };
                 let step = cell[sw.axis as usize];
                 if sw.advance(cell) {
                     if rows_resume && cell[sw.axis as usize] != step {
@@ -277,7 +277,7 @@ pub(super) fn run_range(
             }
         }
         if streams
-            && let Some(span) = stream.span(prog, &lay, *layout, pc)
+            && let Some(span) = stream.span(prog, &lay, scalar, *layout, pc)
             && span.end <= limit
         {
             // SAFETY: decoded against this call's layout and mirror, every
@@ -393,7 +393,7 @@ pub(super) fn run_range(
                     pc += 1 + sw.body_len as usize;
                     continue;
                 }
-                let mut cell: SmallVec<[usize; 4]> = SmallVec::from_elem(0, sw.shape.len());
+                let mut cell = CallDims::from_elem(0, sw.shape.len());
                 cell[sw.axis as usize] = first_step;
                 unsafe { write_coords(sw, &cell, slab) };
                 sweep = Some((pc, cell));
@@ -401,17 +401,23 @@ pub(super) fn run_range(
             Instr::ScalarRead { src, spec, out } => {
                 let sp = &prog.tables.scalar_reads[*spec as usize];
                 let sv = resolve_src(src, env, slab);
-                let raw: SmallVec<[i64; 4]> = sp
+                let raw: DimI = sp
                     .subs
                     .iter()
                     .map(|o| subscript_of(resolve_scalar(o, env, slab)))
                     .collect();
                 let cur = sweep.as_ref().map_or(&[][..], |(_, c)| &c[..]);
-                let v = match sp.resolve(&raw, sv.shape, &prog.tables.sweeps, cur) {
+                let (shape, strides) = if prog.col_major {
+                    let (shape, strides) = &env.prep.reversed_reads[*spec as usize];
+                    (&shape[..], &strides[..])
+                } else {
+                    (sv.shape, sv.strides)
+                };
+                let v = match sp.resolve(&raw, shape, &prog.tables.sweeps, cur) {
                     ScalarReadAt::Elem(ix) => {
                         let off: i64 = ix
                             .iter()
-                            .zip(sv.strides.iter())
+                            .zip(strides.iter())
                             .map(|(&i, &st)| i as i64 * st)
                             .sum();
                         let x = unsafe { *sv.ptr.offset(off as isize) };
@@ -717,6 +723,14 @@ pub(super) struct ScalarCode {
 }
 
 impl ScalarCode {
+    /// One past the last instruction of the block starting at `pc`.
+    pub(super) fn block_end(&self, pc: usize) -> Option<usize> {
+        match self.at[pc] {
+            Entry::Block(b) => Some(self.blocks[b as usize].end),
+            _ => None,
+        }
+    }
+
     /// Decode `prog` against the slot layout `slot_off` (generation
     /// `layout`) unless it already is, under the active precision.
     fn ensure(&mut self, prog: &TapeProgram, slot_off: &[usize], layout: u64) {
@@ -2278,6 +2292,22 @@ pub(super) unsafe fn exec_straight(cx: &Cx, ins: &Instr, scratch: &mut Scratch, 
             let dst = slab.slot(*out);
             unsafe { index_gather(dst, spec, &sv, &iv) };
         }
+        Instr::TableSum {
+            x,
+            src,
+            idx,
+            spec,
+            out,
+        } => {
+            let sum = &prog.tables.table_sums[*spec as usize];
+            let gather = &prog.tables.index_gathers[sum.gather as usize];
+            let plan = &prog.tables.plans[sum.plan as usize];
+            let xv = resolve_src(x, env, slab);
+            let sv = resolve_src(src, env, slab);
+            let iv = resolve_rv(idx, &gather.shape, env, slab);
+            let dst = slab.slot(*out);
+            unsafe { super::table_sum::table_sum(dst, sum, plan, gather, &xv, &sv, &iv) };
+        }
         Instr::DataGather {
             src,
             spec,
@@ -2302,7 +2332,7 @@ pub(super) unsafe fn exec_straight(cx: &Cx, ins: &Instr, scratch: &mut Scratch, 
                 }
             }
             let sv = resolve_src(src, env, slab);
-            let subs: SmallVec<[Rv; 4]> = spec
+            let subs: SmallVec<[Rv; CALL_AXES]> = spec
                 .subs
                 .iter()
                 .map(|o| resolve_rv(o, &spec.shape, env, slab))

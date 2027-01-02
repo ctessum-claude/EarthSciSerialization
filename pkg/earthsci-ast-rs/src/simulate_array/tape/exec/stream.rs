@@ -24,7 +24,7 @@ use super::super::ir::*;
 use super::super::positions::copy_run;
 use super::super::prepared::Prepared;
 use super::fused::OutputAt;
-use super::interp::{ScalarSrc, scalar_src};
+use super::interp::{ScalarCode, ScalarSrc, scalar_src};
 use super::resolve::Slab;
 use super::resolve::bcast_strides;
 use super::short::{self, At, BLOCK, FoldKernel, InputAt, Kernel, NONE, SHORT, ShortCode};
@@ -100,11 +100,7 @@ type Key = (u64, usize);
 /// What the stream holds at an instruction.
 #[derive(Clone, Copy)]
 enum Entry {
-    /// Not run yet. The first run is the instruction loop's: a section run
-    /// once (constants) is not worth decoding.
-    New,
-    Seen,
-    /// No stream form.
+    /// No stream form, or not where the instruction loop gets to.
     None,
     Span(Span),
 }
@@ -127,9 +123,9 @@ pub(super) struct Stream {
     whole: Vec<f64>,
     tables: Tables,
     #[cfg(test)]
-    lazy: bool,
-    #[cfg(test)]
     runs: usize,
+    #[cfg(test)]
+    run_starts: Option<Vec<u32>>,
 }
 
 /// The operands the micro-ops name: the inputs of the piece being run, then
@@ -191,33 +187,49 @@ struct Encoder<'a> {
 }
 
 impl Stream {
-    /// The span starting at instruction `pc`, decoded the second time the
-    /// loop gets there.
+    /// The span starting at instruction `pc`. The first evaluation, and the
+    /// first for another slot layout, decodes the whole program: a later one
+    /// decodes nothing, whatever branches it takes, and so makes no allocator
+    /// call here.
     #[inline]
     pub(super) fn span(
         &mut self,
         prog: &TapeProgram,
         lay: &Layout,
+        scalar: &ScalarCode,
         generation: u64,
         pc: usize,
     ) -> Option<Span> {
         let key = (generation, lay.dy_home.as_ptr() as usize);
         if self.key != Some(key) {
-            self.begin(prog);
+            self.decode(prog, lay, scalar);
             self.key = Some(key);
         }
         match self.at[pc] {
             Entry::Span(s) => Some(s),
             Entry::None => None,
-            Entry::New => {
-                self.at[pc] = Entry::Seen;
-                None
+        }
+    }
+
+    /// Decode a span at every instruction the loop can get to outside the
+    /// scalar code: where a section, a region or a branch starts or ends, and
+    /// from there on behind each block, span or single instruction.
+    fn decode(&mut self, prog: &TapeProgram, lay: &Layout, scalar: &ScalarCode) {
+        self.begin(prog);
+        let prep = prog.prepared();
+        // The next instruction the loop gets to from the one before.
+        let mut next = 0;
+        for pc in 0..prog.instrs.len() {
+            if pc != next && !prep.block_cuts[pc] {
+                continue;
             }
-            Entry::Seen => {
-                let s = self.build(prog, prog.prepared(), lay, pc);
-                self.at[pc] = s.map_or(Entry::None, Entry::Span);
-                s
-            }
+            next = scalar.block_end(pc).unwrap_or_else(|| {
+                let Some(s) = self.build(prog, prep, lay, pc) else {
+                    return pc + 1;
+                };
+                self.at[pc] = Entry::Span(s);
+                s.end
+            });
         }
     }
 
@@ -235,11 +247,7 @@ impl Stream {
     fn begin(&mut self, prog: &TapeProgram) {
         self.clear();
         self.at.clear();
-        let first = Entry::New;
-        // Most tests exercise the stream even for one-shot sections.
-        #[cfg(test)]
-        let first = if self.lazy { first } else { Entry::Seen };
-        self.at.resize(prog.instrs.len(), first);
+        self.at.resize(prog.instrs.len(), Entry::None);
         for fs in prog
             .fused
             .iter()
@@ -641,7 +649,7 @@ impl Encoder<'_> {
         let code = ShortCode::cached(fs)?;
         let kept = |i: &FusedInput| i.gather.as_deref().is_some_and(|g| g.invariant);
         if fs.pre.is_some()
-            || !fs.skips.is_empty()
+            || !fs.skips.is_empty() && fs.by_row.is_none()
             || fs.inputs.iter().any(|i| i.index.is_some() || kept(i))
         {
             return None;
@@ -665,7 +673,17 @@ impl Encoder<'_> {
             if inp.gather.as_deref().is_some_and(|g| g.whole) {
                 let dst = Addr::new(space::WHOLE, whole);
                 whole += fs.n_elems();
-                self.read_positions(dst, src, g.whole[i].as_ref()?.list())?;
+                let mut pairs = Vec::new();
+                for (from, pos) in g.whole[i].as_ref()? {
+                    let at = pos.list();
+                    pairs.extend(
+                        (at.iter().enumerate()).map(|(k, &p)| ((from + k) as i64, i64::from(p))),
+                    );
+                }
+                if pairs.len() > MAX_ELEMS {
+                    return None;
+                }
+                self.pairs(dst, src, &pairs)?;
                 bases.push(dst);
             } else {
                 bases.push(src);
@@ -713,10 +731,13 @@ impl Encoder<'_> {
             }) as u64
         };
         let n_out = outs.len() as u64;
+        // with a list per row, each piece names its own.
+        let by_piece = code.lists.len() > 1;
         let n_ops = code.ops.len() as u64;
         self.s.words.push(
             GROUP
                 | u64::from(red.is_some()) << 8
+                | u64::from(by_piece) << 9
                 | (g.pieces.len() as u64) << 16
                 | n_ops << 32
                 | n_out << 52,
@@ -726,7 +747,7 @@ impl Encoder<'_> {
         }
         if let Some((r, k, acc)) = red {
             let n = if r.trail != 1 { r.trail } else { r.n_inner };
-            let reg = regs0 + r.reg as usize;
+            let reg = regs0 + code.lists[0].reduce as usize;
             let k: FoldKernel = k;
             self.s.words.extend([
                 k as usize as u64,
@@ -760,7 +781,8 @@ impl Encoder<'_> {
         Some(())
     }
 
-    /// One piece: a word with its length, its box offset and its numbers of
+    /// One piece: where the group has several lists of micro-ops, a word with
+    /// the piece's list and the register its reduction folds; a word with its length, its box offset and its numbers of
     /// copies before and after, the copies before, the inputs, where the
     /// outputs go, the copies after.
     fn piece(
@@ -773,9 +795,16 @@ impl Encoder<'_> {
     ) -> Option<()> {
         let g = &code.group;
         let run = &g.runs[piece.run];
+        let list = &code.lists[piece.list];
         let (done, len) = (piece.done, piece.len);
         let at = run.out_off as usize + done;
         let whole = len.is_multiple_of(BLOCK);
+        if code.lists.len() > 1 {
+            let reduce = self.s.n_in + self.s.n_shared + list.reduce as usize;
+            self.s.words.push(
+                list.ops.start as u64 | (list.ops.len() as u64) << 20 | (reduce as u64) << 40,
+            );
+        }
         let head = self.s.words.len();
         self.s.words.push(0);
         // Copies here are counted by the piece, not by an operation.
@@ -786,6 +815,9 @@ impl Encoder<'_> {
         };
         for (&i, planned) in g.loads.iter().zip(&piece.reads) {
             let i = i as usize;
+            if !list.loads(fs, i) {
+                continue;
+            }
             let inp = &fs.inputs[i];
             let dst = self.reg(inp.load_reg as usize);
             if inp.gather.is_some() {
@@ -803,6 +835,10 @@ impl Encoder<'_> {
         let n_sc = fs.scalars.len();
         let mut ins: SmallVec<[u64; 8]> = SmallVec::new();
         for (i, how) in code.inputs.iter().enumerate() {
+            if !list.loads(fs, i) {
+                ins.push(Addr::new(space::LITS, 0).0 | SHARED);
+                continue;
+            }
             let shifted = |s: u16| match run.in_off[s as usize] {
                 GHOST_OFF => None,
                 o => Some(bases[i].plus(o)),
@@ -849,9 +885,9 @@ impl Encoder<'_> {
         self.s
             .words
             .extend(outs.iter().map(|o| o.map_or(0, |o| o.plus(at as i64).0)));
-        for (k, &(reg, _)) in fs.outputs.iter().enumerate() {
+        for (k, &reg) in list.outs.iter().enumerate() {
             if let Some(o) = outs[k]
-                && (!whole || code.stored[k / 64] >> (k % 64) & 1 == 0)
+                && list.copies(k, whole)
             {
                 let src = self.reg(reg as usize);
                 self.moves(o.plus(at as i64), 1, src, 1, len)?;
@@ -911,6 +947,9 @@ impl Stream {
         #[cfg(test)]
         {
             self.runs += 1;
+            if let Some(starts) = &mut self.run_starts {
+                starts.push(span.words.0);
+            }
         }
         let mut file = None;
         let mut regs = std::ptr::null_mut();
@@ -1060,6 +1099,7 @@ unsafe fn run_group(
     let n_pieces = (head >> 16 & 0xffff) as usize;
     let n_ops = (head >> 32 & 0xf_ffff) as usize;
     let n_out = (head >> 52) as usize;
+    let by_piece = head >> 9 & 1 != 0;
     let table = table.as_mut_ptr();
     // SAFETY: as for `run_words`; the kernels are the function pointers the
     // encoder wrote, and every entry of the table a micro-op names holds the
@@ -1074,6 +1114,14 @@ unsafe fn run_group(
         let ops = w;
         w = w.add(2 * n_ops);
         for _ in 0..n_pieces {
+            let (mut first, mut n_ops, mut folded) = (0, n_ops, None);
+            if by_piece {
+                first = (*w & 0xf_ffff) as usize;
+                n_ops = (*w >> 20 & 0xf_ffff) as usize;
+                folded = Some((*w >> 40) as usize);
+                w = w.add(1);
+            }
+            let ops = ops.add(2 * first);
             let p = *w;
             let len = (p & 0xff) as usize;
             w = run_moves(w.add(1), (p >> 24 & 0xffff) as usize, bases);
@@ -1103,7 +1151,7 @@ unsafe fn run_group(
             }
             w = run_moves(w, (p >> 40 & 0xfff) as usize, bases);
             if let Some((fold, acc, init, how)) = red {
-                let v = (*table.add((how & 0xffff) as usize)).ptr;
+                let v = (*table.add(folded.unwrap_or((how & 0xffff) as usize))).ptr;
                 fold(
                     acc,
                     (how >> 16) as usize,
@@ -1215,7 +1263,6 @@ mod tests {
     #[test]
     fn warm_spans_follow_the_layout() {
         let mut ctx = TapeCtx::new(program().into());
-        ctx.exec.stream.lazy = true;
         let inputs = CallInputs {
             state: &[1.5; 13],
             params: &[],
@@ -1232,8 +1279,6 @@ mod tests {
             ctx.exec.stream.runs
         };
         for _ in 0..2 {
-            assert_eq!(run(&mut ctx), 0);
-            assert!(ctx.exec.stream.words.is_empty());
             assert!(run(&mut ctx) > 0);
             let s = &mut ctx.exec.stream;
             assert!(s.n_regs > 0);
@@ -1256,6 +1301,122 @@ mod tests {
                 }
             }
             ctx.exec.layout += 1;
+        }
+    }
+
+    #[test]
+    fn a_branch_first_taken_later_is_decoded_already() {
+        let u = || ix("u", vec![json!("i")]);
+        let values: [f64; 13] = std::array::from_fn(|i| i as f64);
+        let when = op(">", vec![ix("u", vec![json!(1)]), json!(0.0)]);
+        let read = idx(lit(&values), &[json!("i")]);
+        let rhs = op(
+            "ifelse",
+            vec![
+                when,
+                op("*", vec![op("sin", vec![u()]), json!(3.0)]),
+                plus(op("*", vec![op("cos", vec![u()]), json!(2.0)]), read),
+            ],
+        );
+        let compiled = compile(doc(
+            json!({"u": {"type": "unknown", "shape": ["i"]}}),
+            vec![d_eq("u", 13, rhs)],
+        ));
+        let prog = taped(compiled.build_tape_opts(&HashSet::new(), Some(superop_cfg()))).0;
+        let false_arm = prog
+            .instrs
+            .iter()
+            .enumerate()
+            .find_map(|(pc, ins)| match ins {
+                Instr::JmpIfZero {
+                    n_true, n_false, ..
+                } => {
+                    let start = pc + 1 + *n_true as usize;
+                    Some(start..start + *n_false as usize)
+                }
+                _ => None,
+            })
+            .expect("a JmpIfZero was emitted");
+        let mut ctx = TapeCtx::new(prog.into());
+        let run = |ctx: &mut TapeCtx, u: f64| {
+            let inputs = CallInputs {
+                state: &[u; 13],
+                params: &[],
+                forcing: ForcingView::Map(&HashMap::new()),
+                forcing_epoch: None,
+                t: 0.0,
+                declared: &HashSet::new(),
+            };
+            let mut dy = [f64::NAN; 13];
+            run_tape_inputs(ctx, &inputs, &mut dy, ZeroDy::Unwritten);
+            dy
+        };
+        assert_eq!(run(&mut ctx, 1.5), [1.5f64.sin() * 3.0; 13]);
+        let s = &mut ctx.exec.stream;
+        assert!(s.runs > 0);
+        let words = s.words.len();
+        let false_start = s.at[false_arm]
+            .iter()
+            .find_map(|entry| match entry {
+                Entry::Span(span) => Some(span.words.0),
+                Entry::None => None,
+            })
+            .expect("the first call decoded a span in the false arm");
+
+        s.run_starts = Some(Vec::new());
+        let dy = run(&mut ctx, -1.5);
+        assert_eq!(dy, values.map(|v| (-1.5f64).cos() * 2.0 + v));
+        let s = &ctx.exec.stream;
+        assert!(s.run_starts.as_ref().unwrap().contains(&false_start));
+        assert_eq!(
+            s.words.len(),
+            words,
+            "nothing is decoded after the first call"
+        );
+    }
+
+    #[test]
+    fn spans_end_with_the_part_a_call_runs() {
+        let u = || ix("u", vec![json!("i")]);
+        let only_read = op("*", vec![op("sin", vec![u()]), json!(3.0)]);
+        let compiled = compile(doc(
+            json!({
+                "u": {"type": "unknown", "shape": ["i"]},
+                "o": {"type": "unknown", "shape": ["i"]}
+            }),
+            vec![
+                json!({"lhs": "o", "rhs": {"op": "faq", "output_idx": ["i"],
+                    "ranges": {"i": [1, 13]}, "args": [], "expr": only_read}}),
+                d_eq("u", 13, plus(op("*", vec![u(), json!(2.5)]), json!(3.5))),
+            ],
+        ));
+        let prog = taped(compiled.build_tape_opts(&HashSet::new(), Some(superop_cfg()))).0;
+        let section = prog.section_range(Cadence::Continuous);
+        let end = section.start + prog.n_rhs as usize;
+        assert!(end < section.end, "nothing follows the part a call runs");
+
+        let mut ctx = TapeCtx::new(prog.into());
+        let inputs = CallInputs {
+            state: &[1.5; 13],
+            params: &[],
+            forcing: ForcingView::Map(&HashMap::new()),
+            forcing_epoch: None,
+            t: 0.0,
+            declared: &HashSet::new(),
+        };
+        let mut dy = [0.0; 13];
+        run_tape_inputs(&mut ctx, &inputs, &mut dy, ZeroDy::Unwritten);
+        assert_eq!(dy, [7.25; 13]);
+        // The spans follow one another up to the last instruction of the
+        // call and none reaches past it.
+        let s = &ctx.exec.stream;
+        let mut pc = section.start;
+        while pc < end {
+            let Entry::Span(span) = s.at[pc] else {
+                panic!("instruction {pc} of {end} is in no span")
+            };
+            assert!(span.end <= end, "a span {pc}..{} passes {end}", span.end);
+            pc = span.end;
         }
     }
 
