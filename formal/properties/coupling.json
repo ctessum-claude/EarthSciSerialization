@@ -230,7 +230,7 @@
     "spec.10.3.replacement-not-algebraic"
    ],
    "statement": "The adapter's implicit-equation test accepts an equation for a name x exactly when its left side is not a bare name, the left side's op is not D, ic, index or faq, and x occurs free on the left side or in a contribution of the right side: as a reference no enclosing node binds, reached through any field that holds expressions (`args`, `values`, `expr`, `filter`, `key`, `lower`, `upper` and the bounds in `ranges`), or as a join name its own node does not bind.",
-   "lean_statement": "∀ (decls : Std.HashMap String Adapter.Flatten.Variable) (equation : Esm.Coupling.Couple.Equation Adapter.Flatten.Head Adapter.Flatten.Contribution) (x : String), (Adapter.Flatten.coupleOps decls).implicitMention equation x = true ↔ ((∀ name, equation.head.2.2 ≠ .str name) ∧ (Adapter.Flatten.opName equation.head.2.2).getD \"\" ∉ [\"D\", \"ic\", \"index\", \"faq\"]) ∧ (Adapter.Flatten.Occurs x [] equation.head.2.2 ∨ ∃ t ∈ equation.terms, Adapter.Flatten.Occurs x [] t.1)",
+   "lean_statement": "∀ (decls : Std.HashMap String Adapter.Flatten.Variable) (equation : Esm.Coupling.Couple.Equation Adapter.Flatten.Head Adapter.Flatten.Contribution) (x : String), (Adapter.Flatten.coupleOps decls).implicitMention equation x = true ↔ ((∀ name, equation.head.2.2 ≠ .str name) ∧ (Esm.Scoping.opName equation.head.2.2).getD \"\" ∉ [\"D\", \"ic\", \"index\", \"faq\"]) ∧ (Esm.Scoping.Occurs x [] equation.head.2.2 ∨ ∃ t ∈ equation.terms, Esm.Scoping.Occurs x [] t.1)",
    "status": "proven",
    "theorem": "Adapter.Flatten.coupleOps_implicitMention"
   },

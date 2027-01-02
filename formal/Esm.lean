@@ -38,6 +38,10 @@ import Esm.Reactions.Lowering
 import Esm.Reactions.LoweringProofs
 import Esm.Reactions.LoweringBinary64
 import Esm.Scoping.Paths
+import Esm.Scoping.Expressions
+import Esm.Validity.Build
+import Esm.Validity.Check
+import Esm.Document.DataLocation
 import Esm.Flatten.Namespacing
 import Esm.Flatten.Lift
 import Esm.Flatten.Regions

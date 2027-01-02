@@ -10,6 +10,8 @@ import Esm.Coupling.Couple
 import Esm.Document.Source.InitMigration
 import Esm.Events.Affects
 import Esm.Flatten.Namespacing
+import Esm.Scoping.Expressions
+import Esm.Validity.Cycles
 
 /-! The `FlattenedSystem` projection of esm-libraries-spec §4.7.5.
 The adapter operates on the ordered, resolved document and expands operator
@@ -22,6 +24,11 @@ namespace Adapter.Flatten
 
 open Esm.Document (Json)
 open Esm.Rewrite.Imports (Entries Failure entries get remove set string?)
+open Esm.Validity (cyclesOf dropRecurrences sortedNames)
+open Esm.Scoping (Occurs arguments children conventionalCoordinates derivativeTarget documentCoordinates
+  expressionFields expressionLists frameSymbols joinNames mem_referenceNames mentionsOp opName
+  operatorLoops referenceNames references regionRank scalarTarget stencilLoops writesElements
+  writtenVariable)
 
 private def invalid (detail : String) : Failure := ⟨"invalid_document", detail⟩
 private def unsupported (detail : String) : Failure := ⟨"unsupported_construct", detail⟩
@@ -61,12 +68,6 @@ private abbrev Component := Esm.Flatten.Component Json Payload
 
 /-- The component's dotted path, the scope its references are read in. -/
 private def Component.owner (component : Component) : String := Esm.Scoping.dotted component.path
-
-private partial def mentionsOp (name : String) : Json → Bool
-  | .arr values => values.any (mentionsOp name)
-  | node@(.obj fields) =>
-    (get node "op" >>= string?) == some name || fields.any fun (_, value) => mentionsOp name value
-  | _ => false
 
 /-- A model's `equations`, with its deprecated `initialization_equations` moved in
 (§11.4.4). The parameter-default and no-time-derivative rewrites are not modelled. -/
@@ -210,13 +211,6 @@ private def qualify (names : Esm.Flatten.Registry) (owner : List String) : NameM
       if name == "_var" && !own.contains name then .ok (.str name)
       else read (Esm.Flatten.qualifyKey names owner own name) name }
 
-def opName (node : Json) : Option String := get node "op" >>= string?
-
-private def arguments (node : Json) : Option (List Json) :=
-  match get node "args" with
-  | some (.arr args) => some args
-  | _ => none
-
 private def op (name : String) (args : List Json) : Json :=
   .obj [("op", .str name), ("args", .arr args)]
 
@@ -225,10 +219,6 @@ private inductive ExprContext where
   /-- An equation's left-hand side, down to the element it writes. -/
   | target
   deriving BEq
-
-/-- The fields of a node that hold one expression, and those that hold a list. -/
-private def expressionFields : List String := ["expr", "filter", "key", "lower", "upper"]
-private def expressionLists : List String := ["args", "values"]
 
 /-- A named coupling can replace a read with a scaled variable. Its constant
 factor remains outside the pre-update read. -/
@@ -242,33 +232,6 @@ private partial def preValue (node : Json) : Json → Json
 private partial def loopsIn : Json → List String
   | .arr items => items.flatMap loopsIn
   | .obj fields => Esm.Rewrite.loopNames fields ++ fields.flatMap (loopsIn ·.2)
-  | _ => []
-
-/-- The loop symbols an operator `makearray` leaves free for the pointwise lift
-to bind (esm-libraries-spec §4.7.5): the subscripts of a gather, inside its
-`values`, that has one bare name per dimension of its regions. -/
-private partial def operatorLoops (rank : Nat) : Json → List String
-  | .arr items => items.flatMap (operatorLoops rank)
-  | tree@(.obj fields) =>
-    let own := match opName tree, arguments tree with
-      | some "index", some (.str _ :: subscripts) =>
-        let names := subscripts.filterMap string?
-        if names.length == rank && subscripts.length == rank then names else []
-      | _, _ => []
-    own ++ fields.flatMap (operatorLoops rank ·.2)
-  | _ => []
-
-private def regionRank (makearray : Json) : Nat :=
-  match get makearray "regions" with
-  | some (.arr (.arr region :: _)) => region.length
-  | _ => 0
-
-/-- The free loop symbols of every operator `makearray` in a tree. -/
-private partial def stencilLoops : Json → List String
-  | .arr items => items.flatMap stencilLoops
-  | tree@(.obj fields) =>
-    if opName tree == some "makearray" then operatorLoops (regionRank tree) tree
-    else fields.flatMap (stencilLoops ·.2)
   | _ => []
 
 /-- `names` read as loop symbols where the document declares no such variable. -/
@@ -358,38 +321,6 @@ private partial def mapExpr (f : NameMap) (context : ExprContext) (tree : Json)
     return .obj mapped
   | _ => throw (unsupported "non-scalar expression")
 
-private def scalarTarget (node : Json) (head : String) : Option String :=
-  match opName node, arguments node with
-  | some name, some [.str var] => if name == head then some var else none
-  | _, _ => none
-
-/-- The variable a left-hand side names, read through any `faq`, `D` and `index`
-(§6.3.1, its base name), and whether a time derivative is on the way. An
-expression left-hand side names none. -/
-private partial def writtenVariable (lhs : Json) (derivative : Bool := false) : Option (String × Bool) :=
-  match lhs with
-  | .str name => some (name, derivative)
-  | _ => match opName lhs, arguments lhs with
-    | some "D", some [operand] =>
-      if Tendencies.isTimeDerivative lhs then writtenVariable operand true else none
-    | some "index", some (operand :: _) =>
-      -- An indexed expression is a value, not the variable it is computed from.
-      match operand with
-      | .str name => some (name, derivative)
-      | _ => (scalarTarget operand "D").map (·, true)
-    | some "faq", some _ => (get lhs "expr").bind (writtenVariable · derivative)
-    | _, _ => none
-
-/-- The variable whose derivative a left-hand side writes. -/
-private def derivativeTarget (lhs : Json) : Option String :=
-  match writtenVariable lhs with
-  | some (name, true) => some name
-  | _ => none
-
-/-- A left-hand side that names its variable without writing all of it. -/
-private def writesElements (lhs : Json) : Bool :=
-  (writtenVariable lhs).isSome && (string? lhs).isNone && (scalarTarget lhs "D").isNone
-
 private def mapEquationSide (f : NameMap) (isLhs : Bool) (expr : Json) (bound : List String := []) :
     Except Failure Json := do
   if opName expr == some "ic" || (isLhs && opName expr == some "D") then
@@ -458,32 +389,8 @@ private def Equation.withTerms (equation : Equation) (contributions : List Contr
   let body := foldTerms contributions
   { equation with rhs := (equation.grid.map (·.wrap body)).getD body, contributions }
 
-/-- The conventional coordinate names of §4.9.1 clause (iii). -/
-private def conventionalCoordinates : List String := ["x", "y", "z", "lon", "lat", "lev"]
-
-/-- Every name the document makes a coordinate (§4.9.1 clauses (i) and (ii)):
-an `index_sets` key, or the value of a `dim` or `wrt` field anywhere. `t` and the
-independent variable are time. -/
-private partial def axisNames : Json → List String
-  | .obj fields => fields.flatMap fun (key, value) =>
-      match key, value with
-      | "dim", .str name | "wrt", .str name => [name]
-      | _, value => axisNames value
-  | .arr values => values.flatMap axisNames
-  | _ => []
-
-private def documentCoordinates (document : Json) (time : String) : List String :=
-  (((readEntries document "index_sets").toOption.getD []).map Prod.fst ++ axisNames document).filter
-    fun name => name != time && name != "t"
-
 private def Equation.mentionsIc (equation : Equation) : Bool :=
   mentionsOp "ic" equation.lhs || mentionsOp "ic" equation.rhs
-
-/-- §4.3: the loop symbols of an indexed left-hand side, `faq{k}(index(V, k)) ~ …`,
-are bound over the right-hand side too, whatever the component declares. -/
-private def frameSymbols : Json → List String
-  | lhs@(.obj fields) => if opName lhs == some "faq" then Esm.Rewrite.loopNames fields else []
-  | _ => []
 
 /-- Map every name of an equation. -/
 private def Equation.mapNames (f : NameMap) (equation : Equation) : Except Failure Equation := do
@@ -521,119 +428,6 @@ private def Equation.encode (equation : Equation) : Json :=
   .obj [("lhs", equation.lhs), ("rhs", equation.rhs), ("source_system", .str equation.owner),
     ("contributions", .arr (equation.contributions.map fun (expr, origins) =>
       .obj [("expr", expr), ("origins", .arr origins)]))]
-
-/-- The expressions a node holds, in every field that has one. -/
-def children (fields : Entries) : List Json :=
-  fields.flatMap fun (key, value) =>
-    if expressionFields.contains key then [value]
-    else if expressionLists.contains key then
-      match value with | .arr items => items | _ => []
-    else if key == "ranges" then
-      match value with
-      | .obj ranges => ranges.flatMap fun (_, range) => match range with | .arr bounds => bounds | _ => []
-      | _ => []
-    else []
-
-/-- The names a node's `join` clauses hold, both sides of each `on` pair and each
-envelope factor of an `overlap` gate. -/
-def joinNames (fields : Entries) : List String :=
-  match fields.lookup "join" with
-  | some (.arr clauses) => clauses.flatMap fun clause =>
-      let pairs := match get clause "on" with
-        | some (.arr pairs) => pairs.flatMap Esm.Rewrite.Imports.strings
-        | _ => []
-      let gate := (get clause "overlap").getD .null
-      pairs ++ ["src_env", "tgt_env"].flatMap fun side =>
-        ((get gate side).map Esm.Rewrite.Imports.strings).getD []
-  | _ => []
-
-private theorem child_smaller {fields : Entries} {child : Json} (member : child ∈ children fields) :
-    sizeOf child < sizeOf (Json.obj fields) := by
-  obtain ⟨⟨key, value⟩, inFields, inValue⟩ := List.mem_flatMap.1 member
-  have field := List.sizeOf_lt_of_mem inFields
-  simp only [Json.obj.sizeOf_spec, Prod.mk.sizeOf_spec] at field ⊢
-  simp only at inValue
-  split at inValue
-  · obtain rfl := List.mem_singleton.1 inValue
-    omega
-  split at inValue
-  · split at inValue
-    · have := List.sizeOf_lt_of_mem inValue
-      simp only [Json.arr.sizeOf_spec] at field
-      omega
-    · cases inValue
-  split at inValue
-  · split at inValue
-    · rename_i ranges
-      obtain ⟨⟨symbol, range⟩, inRanges, inRange⟩ := List.mem_flatMap.1 inValue
-      have entry := List.sizeOf_lt_of_mem inRanges
-      simp only at inRange
-      split at inRange
-      · have := List.sizeOf_lt_of_mem inRange
-        simp only [Json.obj.sizeOf_spec, Json.arr.sizeOf_spec, Prod.mk.sizeOf_spec] at field entry
-        omega
-      · cases inRange
-    · cases inValue
-  · cases inValue
-
-/-- The names of the system an expression reads under the loop symbols `bound`:
-its free references and its nodes' join names. -/
-def referenceNames (bound : List String) : Json → List String
-  | .str name => if Esm.Flatten.isLoop bound name then [] else [name]
-  | .obj fields =>
-    let own := Esm.Rewrite.loopNames fields
-    (joinNames fields).filter (!Esm.Flatten.isLoop own ·) ++
-      (children fields).attach.flatMap fun child => referenceNames (own ++ bound) child.val
-  | _ => []
-termination_by expr => sizeOf expr
-decreasing_by exact child_smaller child.property
-
-/-- `name` occurs free in an expression read under the loop symbols `bound`: as a
-reference no enclosing node binds (§4.3), reached through any field that holds
-expressions, or as a join name its own node does not bind. Other fields,
-including an operator's name, loop symbols and index-set names, hold no
-reference. -/
-inductive Occurs (name : String) : List String → Json → Prop where
-  | ref {bound : List String} : Esm.Flatten.isLoop bound name = false → Occurs name bound (.str name)
-  | join {bound : List String} {fields : Entries} :
-      name ∈ joinNames fields → Esm.Flatten.isLoop (Esm.Rewrite.loopNames fields) name = false →
-      Occurs name bound (.obj fields)
-  | child {bound : List String} {fields : Entries} {child : Json} :
-      child ∈ children fields → Occurs name (Esm.Rewrite.loopNames fields ++ bound) child →
-      Occurs name bound (.obj fields)
-
-private theorem mem_referenceNames (name : String) (bound : List String) (expr : Json) :
-    name ∈ referenceNames bound expr ↔ Occurs name bound expr := by
-  cases expr with
-  | str s =>
-    rw [referenceNames]
-    constructor
-    · intro member
-      split at member
-      · cases member
-      · obtain rfl := List.mem_singleton.1 member
-        exact .ref (Bool.eq_false_iff.2 ‹¬ _›)
-    · rintro ⟨free⟩
-      simp [free]
-  | obj fields =>
-    rw [referenceNames]
-    simp only [List.mem_append, List.mem_filter, Bool.not_eq_true', List.mem_flatMap]
-    constructor
-    · rintro (⟨member, free⟩ | ⟨child, _, member⟩)
-      · exact .join member free
-      · have := child_smaller child.property
-        exact .child child.property ((mem_referenceNames name _ child.val).mp member)
-    · intro occurs
-      cases occurs with
-      | join member free => exact .inl ⟨member, free⟩
-      | child inFields occurs =>
-        have := child_smaller inFields
-        exact .inr ⟨⟨_, inFields⟩, List.mem_attach _ _, (mem_referenceNames name _ _).mpr occurs⟩
-  | _ => simp only [referenceNames, List.not_mem_nil, false_iff]; intro h; cases h
-termination_by sizeOf expr
-decreasing_by all_goals assumption
-
-def references (name : String) (expr : Json) : Bool := (referenceNames [] expr).contains name
 
 private def rewriteExprField (f : NameMap) (node : Json) (key : String)
     (context : ExprContext := .value) : Except Failure Json :=
@@ -1279,9 +1073,6 @@ private def applyCompose (indexSets : Entries) (roots : List String) (index : Na
   let elementwiseOnly := (if ← nonPointwise index entry then [a, b] else []) ++ flat.elementwiseOnly
   return { flat with decls, equations, merged, warnings, couplingRules, elementwiseOnly }
 
-private def sortedNames (names : List String) : List String :=
-  names.eraseDups.mergeSort (fun a b => decide (a ≤ b))
-
 /-- esm-libraries-spec §4.7.5, "Conflict detection". A tendency whose component an
 `operator_compose` composes with the species' reaction system is not a conflict:
 the composition sums the two (QUESTIONS.md Q-156). -/
@@ -1299,61 +1090,7 @@ private def checkReactionConflicts (composed : List (String × String)) (compone
   unless conflicts.isEmpty do
     throw ⟨"conflicting_derivative", ", ".intercalate (sortedNames conflicts)⟩
 
-private partial def visitObserved (graph : Std.HashMap String (List String))
-    (owners : Std.HashMap String String) (ancestors : List String) (name : String) :
-    StateT (Std.HashSet String) (Except Failure) Unit := do
-  if ancestors.contains name then
-    let cycle := name :: (ancestors.takeWhile (· != name)).reverse ++ [name]
-    let crossScope := cycle.any (fun other => owners[other]? != owners[name]?)
-    throw ⟨if crossScope then "circular_dependency" else "observed_cycle", " → ".intercalate cycle⟩
-  if (← getThe (Std.HashSet String)).contains name then return
-  for next in graph[name]?.getD [] do
-    visitObserved graph owners (name :: ancestors) next
-  modify fun done => done.insert name
-
-/-- The reads an expression makes of `name` through `index`: whether each has a
-subscript that is not a bare name. -/
-private partial def indexReads (name : String) (bound : List String) : Json → List Bool
-  | tree@(.obj fields) =>
-    let own := match opName tree, arguments tree with
-      | some "index", some (.str operand :: subscripts) =>
-        if operand == name && !Esm.Flatten.isLoop bound name then
-          [subscripts.any fun subscript => (string? subscript).isNone]
-        else []
-      | _, _ => []
-    own ++ (children fields).flatMap (indexReads name (Esm.Rewrite.loopNames fields ++ bound))
-  | _ => []
-
-/-- Drop the edges a recurrence candidate exempts (§4.9.6): an arrayed observed's
-own when it reads itself through `index` (§4.3.1.1), and those inside a group of
-arrayed observeds (§4.3.1.2), a strongly connected component whose every edge has
-an `index` read, one of them with a subscript that is not a bare name. Whether the
-recurrence is well founded is judged elsewhere. -/
-private partial def dropRecurrences (arrayed : String → Bool) (definitions : Std.HashMap String (List Json))
-    (graph : Std.HashMap String (List String)) : Std.HashMap String (List String) :=
-  let reads (source target : String) := (definitions[source]?.getD []).flatMap (indexReads target [])
-  let graph := graph.map fun source targets =>
-    if arrayed source && targets.contains source && !(reads source source).isEmpty then
-      targets.filter (· != source)
-    else targets
-  let rec reach (seen : Std.HashSet String) (name : String) : Std.HashSet String :=
-    (graph[name]?.getD []).foldl (init := seen) fun seen next =>
-      if seen.contains next then seen else reach (seen.insert next) next
-  let onCycle := (graph.toList.map Prod.fst).filterMap fun name =>
-    let reached := reach {} name
-    if reached.contains name then some (name, reached) else none
-  let reached := Std.HashMap.ofList onCycle
-  let groupOf (name : String) := (reached[name]?.map fun after =>
-    onCycle.filterMap fun (other, back) => if after.contains other && back.contains name then some other else none).getD []
-  let exempt := Std.HashSet.ofList ((onCycle.map Prod.fst).filter fun name =>
-    let group := groupOf name
-    let edges := group.flatMap fun source =>
-      ((graph[source]?.getD []).filter group.contains).map (reads source)
-    group.length ≥ 2 && group.all arrayed && edges.all (!·.isEmpty) && edges.any (·.any id))
-  if exempt.isEmpty then graph
-  else graph.map fun source targets =>
-    if exempt.contains source then targets.filter fun target => !(groupOf source).contains target else targets
-
+/-- The definitions of the observed unknowns make no cycle (`Esm.Validity.cyclesOf`). -/
 private def checkObservedCycles (arrayed : String → Bool) (observed : List Variable)
     (equations : List Equation) : Except Failure Unit := do
   let owners : Std.HashMap String String := observed.foldl (fun map var => map.insert var.name var.owner) {}
@@ -1361,12 +1098,13 @@ private def checkObservedCycles (arrayed : String → Bool) (observed : List Var
   let mut definitions : Std.HashMap String (List Json) := {}
   for equation in equations do
     if let some (name, false) := writtenVariable equation.lhs then
-      let deps := (referenceNames [] equation.rhs).filter owners.contains
+      let deps := (referenceNames (frameSymbols equation.lhs) equation.rhs).filter owners.contains
       graph := graph.insert name (sortedNames (graph[name]?.getD [] ++ deps))
       definitions := definitions.insert name (equation.rhs :: definitions[name]?.getD [])
   graph := dropRecurrences arrayed definitions graph
-  let roots := sortedNames (Variable.keys observed)
-  let _ ← (roots.forM (visitObserved graph owners [])).run {}
+  if let some cycle := (cyclesOf graph).head? then
+    let crossScope := cycle.any fun name => owners[name]? != owners[cycle.headD ""]?
+    throw ⟨if crossScope then "circular_dependency" else "observed_cycle", " → ".intercalate cycle⟩
 
 private def showCell (name : String) (cell : List Int) : String :=
   s!"{name}[{", ".intercalate (cell.map toString)}]"
@@ -1671,8 +1409,7 @@ private def flattenChecked (document authored : Json) : Except Failure (Json × 
 scoped parameter updates and provenance, with the warnings flattening reports
 (`operator_compose_partial_merge`). -/
 def flattenReporting (document authored : Json) : Except Failure (Json × List Json) := do
-  SubsystemMounts.checkComponentKeys document
-  SubsystemMounts.checkDottedDeclarationKeys document
+  SubsystemMounts.checkNames document
   flattenChecked document authored
 
 def flatten (document authored : Json) : Except Failure Json :=
@@ -1687,7 +1424,7 @@ private def load (file : System.FilePath) : IO (Except Failure (Json × Json)) :
     | .ok authored => pure authored
   if (get authored "coupling_roles").isSome then
     -- §4.9.1.3 walks a role key before the library's payload is judged.
-    return readEntries authored "coupling_roles" >>= SubsystemMounts.checkWalkedKeys "" "coupling_roles" >>=
+    return readEntries authored "coupling_roles" >>= fun _ => SubsystemMounts.checkNames authored >>=
       fun () => CouplingImports.checkLibrary file.toString authored >>= fun () =>
       .error (invalid "flatten requires a model or reaction system")
   let hasImports := (get authored "coupling").any fun

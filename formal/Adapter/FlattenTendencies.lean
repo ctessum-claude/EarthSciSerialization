@@ -1,5 +1,6 @@
 import Adapter.Doc
 import Esm.Rewrite.Imports
+import Esm.Scoping.Expressions
 
 /-! Resolve structural time derivatives after coupling (esm-spec §4.2). -/
 
@@ -51,9 +52,7 @@ private def difference (a b : Json) : Json :=
 private def quotient (a b : Json) : Json :=
   if isZero a then zero else op "/" [a, b]
 
-def isTimeDerivative (expr : Json) : Bool :=
-  (get expr "op" >>= string?) == some "D" &&
-    ((get expr "wrt" >>= string?).getD "t") == "t"
+abbrev isTimeDerivative := Esm.Scoping.isTimeDerivative
 
 private def unresolved (expr : Json) : Failure :=
   ⟨"unlowered_operator", s!"cannot resolve time derivative of {Doc.render expr}"⟩
