@@ -994,6 +994,21 @@ impl SegmentStore {
     }
 }
 
+#[test]
+fn segment_store_reserves_both_lists_at_construction() {
+    use super::test_support::{compile, d_eq, doc};
+    use serde_json::json;
+
+    let compiled = compile(doc(
+        json!({"u": {"type": "unknown", "shape": ["i"]}}),
+        vec![d_eq("u", 2, json!(1.0))],
+    ));
+    let (prog, _) = super::taped(compiled.build_tape(&Default::default()));
+    let store = SegmentStore::new(&prog);
+    assert!(store.kept.capacity() >= KEPT_SEGMENTS);
+    assert!(store.spare.capacity() >= KEPT_SEGMENTS);
+}
+
 impl TapeCtx {
     /// Whether the last call told the calls of its CONST and SEGMENT sections
     /// that those had run before.
