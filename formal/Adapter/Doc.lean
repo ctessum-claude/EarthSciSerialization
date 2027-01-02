@@ -189,16 +189,16 @@ old names of esm-spec §9.6.12 and §4.2 read as the new ones (`renameKey`, `ren
 `ivAsTime`). `iv`: the document's renamed independent variable; `ps`: the parameters of the
 enclosing definition. Unproved adapter code, pinned by the
 golden files (`Esm.Document.Notation`). -/
-partial def spellWalk (iv : Option String) (omitFaqDefaults : Bool)
+partial def spellWalk (iv : Option String) (omitFaqDefaults foldConst : Bool)
     (w : Walk) (ps : List String) : Json → Json
-  | .arr xs => .arr (xs.map (spellWalk iv omitFaqDefaults .plain ps))
+  | .arr xs => .arr (xs.map (spellWalk iv omitFaqDefaults foldConst .plain ps))
   | .obj kvs =>
     match w with
-    | .map => .obj (kvs.map fun (k, v) => (k, spellWalk iv omitFaqDefaults .plain ps v))
+    | .map => .obj (kvs.map fun (k, v) => (k, spellWalk iv omitFaqDefaults foldConst .plain ps v))
     | .defs => .obj (kvs.map fun (k, v) =>
         (k, match v with
-          | .obj ekvs => spellWalk iv omitFaqDefaults .defn (paramsOf ekvs) v
-          | _ => spellWalk iv omitFaqDefaults .plain ps v))
+          | .obj ekvs => spellWalk iv omitFaqDefaults foldConst .defn (paramsOf ekvs) v
+          | _ => spellWalk iv omitFaqDefaults foldConst .plain ps v))
     | _ =>
       let kvs' := Source.sortKeys (kvs.map fun (k, v) =>
         let k := renameKey k
@@ -209,13 +209,13 @@ partial def spellWalk (iv : Option String) (omitFaqDefaults : Bool)
           | _ => (k, .str (Esm.Units.canon u))
         | "units", _ =>
           match w with
-          | .defn => (k, spellWalk iv omitFaqDefaults .plain ps v)
+          | .defn => (k, spellWalk iv omitFaqDefaults foldConst .plain ps v)
           | _ => (k, v)
         | "default_units", .str u => (k, .str (Esm.Units.canon u))
         | _, _ =>
           if freeKeys.contains k then (k, v)
-          else if defsKeys.contains k then (k, spellWalk iv omitFaqDefaults .defs ps v)
-          else (k, spellWalk iv omitFaqDefaults (if mapKeys.contains k then .map else .plain) ps v))
+          else if defsKeys.contains k then (k, spellWalk iv omitFaqDefaults foldConst .defs ps v)
+          else (k, spellWalk iv omitFaqDefaults foldConst (if mapKeys.contains k then .map else .plain) ps v))
       let kvs' := match Math.look "op" kvs' with
         | some (.str o) =>
           let o' := renameOp iv ps o kvs'
@@ -228,6 +228,7 @@ partial def spellWalk (iv : Option String) (omitFaqDefaults : Bool)
         -- that bare literal, whatever else it carries (`id`, `shape`, `attrs`, no
         -- `args`); any other keeps its other fields. The rule every binding's
         -- `canonicalize_document` applies.
+        if !foldConst then .obj kvs' else
         match Math.look "units" kvs', Math.look "value" kvs' with
         | some (.str "1"), some (.num n) => .num n
         | some (.str "1"), _ => .obj (kvs'.filter (fun kv => kv.1 != "units"))
@@ -250,9 +251,10 @@ partial def spellWalk (iv : Option String) (omitFaqDefaults : Bool)
   | j => j
 
 /-- The spelling rules from the root. Set `isMap` for a name-keyed map.
-Rewriting keeps authored FAQ fields as structural match constraints. -/
-def spellRules (isMap : Bool) (j : Json) (omitFaqDefaults : Bool := true) : Json :=
-  spellWalk (docIndependentVariable j) omitFaqDefaults (if isMap then .map else .plain) [] j
+Rewriting keeps authored FAQ fields as structural match constraints. Loading keeps the unit
+of a dimensionless `const`, which the unit checks read (esm-spec §4.8.5). -/
+def spellRules (isMap : Bool) (j : Json) (omitFaqDefaults foldConst : Bool := true) : Json :=
+  spellWalk (docIndependentVariable j) omitFaqDefaults foldConst (if isMap then .map else .plain) [] j
 
 /-- A number token with an exponent, respelled so `Lean.Json.parse` still sees a decimal.
 `Lean.Json.parse` folds a positive exponent into the mantissa, so `1.999999999999999e16`

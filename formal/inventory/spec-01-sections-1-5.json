@@ -1388,7 +1388,7 @@
       "class": "semantic",
       "phase": 5,
       "area": "flatten",
-      "note": "Q-133 ruling 2026-12-21. Esm.Scoping.Document.Valid.timeNoDot; the Lean loader (SubsystemMounts.checkComponentKeys) refuses it at /domain/independent_variable, scored with rewrite-templates --document on tests/invalid/dotted_independent_variable.esm."
+      "note": "Q-133 ruling 2026-12-21. Esm.Scoping.Document.Valid.timeNoDot; the Lean loader (SubsystemMounts.checkNames) refuses it at /domain/independent_variable, scored with rewrite-templates --document on tests/invalid/dotted_independent_variable.esm."
     },
     {
       "id": "spec.4.9.1.5.independent-variable-identifier",

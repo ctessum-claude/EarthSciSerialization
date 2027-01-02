@@ -1026,7 +1026,8 @@ private def stampRegistryVersion (document : Json) : Json :=
 
 private def projectDocument (document authored : Json) (mode : Projection)
     (transforms : List CouplingRewrite.Transform) (deferred : Std.HashSet Nat := {})
-    (keepDefinitions : Bool := false) : Except Failure (Json × List (Nat × Json)) := do
+    (keepDefinitions : Bool := false) (foldConst : Bool := true) :
+    Except Failure (Json × List (Nat × Json)) := do
   CouplingRewrite.checkTargets document transforms
   let mut rewritten : List (Nat × Json) := []
   let mut result := document
@@ -1038,18 +1039,18 @@ private def projectDocument (document authored : Json) (mode : Projection)
         return (name, lower)
       result := Imports.set result collection (.obj (children.map fun (name, lower) => (name, lower.component)))
       rewritten := rewritten ++ children.flatMap (·.2.transforms)
-  let normalized := Doc.spellRules false (CouplingRewrite.replaceBodies result rewritten)
+  let normalized := Doc.spellRules false (CouplingRewrite.replaceBodies result rewritten) (foldConst := foldConst)
   return ((if mode == .emitted then stampRegistryVersion normalized else normalized), rewritten)
 
 private def documentProjection (document authored : Json) (mode : Projection)
-    (deferred : Std.HashSet Nat := {}) : Except Failure Json := do
+    (deferred : Std.HashSet Nat := {}) (foldConst : Bool := true) : Except Failure Json := do
   let transforms ← CouplingRewrite.readTransforms document
-  let (result, _) ← projectDocument document authored mode transforms deferred
+  let (result, _) ← projectDocument document authored mode transforms deferred (foldConst := foldConst)
   return if mode == .emitted then sortEmitted result else result
 
 private def lowerMounted (keepDefinitions : Bool) : SubsystemMounts.LowerMounted :=
   fun resolved authored transforms => projectDocument resolved authored .emitted transforms
-    (keepDefinitions := keepDefinitions)
+    (keepDefinitions := keepDefinitions) (foldConst := false)
 
 private def project (document authored : Json) (componentName : String) (mode : Projection) :
     Except Failure Json := do
@@ -1071,16 +1072,22 @@ private def project (document authored : Json) (componentName : String) (mode : 
 /-- Read the ordered, normalized source shared by the loaders. -/
 def loadSource (file : System.FilePath) : IO (Except Failure Json) := do
   let input ← IO.FS.readFile file
-  return (OrderedJson.parse input).mapError (fun error => ⟨"invalid_document", error⟩) |>.map
-    (fun raw => Doc.spellRules false raw (omitFaqDefaults := false))
+  return (OrderedJson.parse input).mapError (fun error => ⟨"invalid_document", error⟩) >>= (SourceFile.accept · (root := true))
 
-def resolveSource (file : System.FilePath) (authored : Json) (keepMountedDefinitions : Bool := false) :
+/-- The arguments that the call expanded at a node reads in value positions (§9.6.11), in
+the applied view. -/
+def valueArguments (node : Json) : List Json := applicationArguments node "read"
+
+def resolveSource (file : System.FilePath) (authored : Json) (keepMountedDefinitions : Bool := false)
+    (edge : Option (IO.Ref (List String)) := none) :
     IO (Except Failure Json) :=
-  SubsystemMounts.resolve file authored (some (lowerMounted keepMountedDefinitions))
+  SubsystemMounts.resolve file authored (some (lowerMounted keepMountedDefinitions)) (edge := edge)
 
-/-- Expand the operators in a resolved document using its authored scopes. -/
-def expandedProjection (document authored : Json) (deferred : Std.HashSet Nat := {}) : Except Failure Json :=
-  documentProjection document authored .expanded deferred
+/-- Expand the operators in a resolved document using its authored scopes. Without
+`foldConst`, a dimensionless `const` keeps its unit. -/
+def expandedProjection (document authored : Json) (deferred : Std.HashSet Nat := {})
+    (foldConst : Bool := true) : Except Failure Json :=
+  documentProjection document authored .expanded deferred foldConst
 
 /-- The expanded view with `applicationField` on each expansion. -/
 def appliedProjection (document authored : Json) (deferred : Std.HashSet Nat := {}) : Except Failure Json :=
