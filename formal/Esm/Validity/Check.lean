@@ -35,13 +35,13 @@ def systemKindFindings (component : Component) : List Finding :=
       [("declared", .str declared), ("derived", .str (systemKind component))], []⟩]
   | none => []
 
-/-- An `id` names one node of the document (§4.7). Each expression that holds a node with a
+/-- An `id` names one node of the document (`duplicate_node_id`, §4.7). Each node with a
 repeated `id` has a finding. -/
 def nodeIdFindings (sites : List Site) : List Finding :=
-  let all := sites.map fun site => (site.path, nodeIds site.expr)
-  let counts := all.foldl (init := ({} : Std.HashMap String Nat)) fun map (_, ids) =>
-    ids.foldl (fun map id => map.insert id (map.getD id 0 + 1)) map
-  all.flatMap fun (path, ids) => ids.eraseDups.filterMap fun id =>
+  let all := sites.flatMap fun site => (nodeIds site.expr).map fun (id, place) => (id, site.path ++ place)
+  let counts := all.foldl (init := ({} : Std.HashMap String Nat)) fun map (id, _) =>
+    map.insert id (map.getD id 0 + 1)
+  all.filterMap fun (id, path) =>
     if counts.getD id 0 > 1 then some ⟨"duplicate_node_id", path, [("id", .str id)], []⟩ else none
 
 /-- The two forms of a resolved document that the rules read. -/

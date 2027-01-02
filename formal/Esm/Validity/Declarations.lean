@@ -158,12 +158,15 @@ def defaultFindings (extent : String → Option Nat) (scope : Scope) : List Find
 
 /-! ## Duplicate node names -/
 
-/-- Every `id` on an expression node in a tree. -/
-partial def nodeIds : Json → List String
-  | .arr values => values.flatMap nodeIds
+/-- Every `id` on an expression node in a tree, with the place of the node. -/
+partial def nodeIds : Json → List (String × List String)
+  | .arr values => values.zipIdx.flatMap fun (value, index) => inside (toString index) value
   | node@(.obj fields) =>
-    (if (Esm.Scoping.opName node).isSome then ((get node "id").bind string?).toList else []) ++
-      fields.flatMap fun (_, value) => nodeIds value
+    (if (Esm.Scoping.opName node).isSome then ((get node "id").bind string?).toList.map (·, []) else []) ++
+      fields.flatMap fun (key, value) => inside key value
   | _ => []
+where
+  inside (key : String) (value : Json) : List (String × List String) :=
+    (nodeIds value).map fun (id, place) => (id, key :: place)
 
 end Esm.Validity
