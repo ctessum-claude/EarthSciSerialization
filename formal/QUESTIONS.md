@@ -1346,7 +1346,7 @@ with a pending question among its own clauses.
 - Problem: The prose grammar had `exponent := … | '(' '-'? integer '/' '-'? integer ')'` and said that a parser resolves exactly the strings the grammar derives. It derives `m^(1/0)`, which denotes no unit.
 - What the bindings do: Rust and Go refuse it, as Lean does (`zero denominator in a rational exponent`). Python's `parse_unit` raises a bare `ZeroDivisionError` instead of a unit error. Julia and TypeScript were not run.
 - Readings: (a) refused with `unit_parse_error`; (b) the second integer is meant to be nonzero, which is the same thing.
-- Recommendation: (a), and then the sentence in §4.8.2 that points here goes.
+- Settled: (a), 2027-01-02. No ruling is needed, because both readings refuse the string with `unit_parse_error`, as `Esm.Units.parse` does. The pointer to this question in §4.8.2 is gone. Python's `ZeroDivisionError` is a bug of that binding.
 
 ## Q-188 esm-spec.md §4.9.2: may `operator_compose` name a nested system?
 - Clauses: `spec.4.9.2.scoped-ref-arbitrary-depth`

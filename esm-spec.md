@@ -2698,8 +2698,6 @@ Illustration:
 
 - A *symbolic* exponent in an *expression* is a different case from one in a unit
   string (§4.8.4).
-- An exponent with a zero denominator, `m^(1/0)`, is an open question
-  (`formal/QUESTIONS.md`, Q-187).
 - The canonical form of a document uses the canonical spelling for the `units` and
   `default_units` of every variable, species, parameter and coordinate, and the
   `units` of every `const` node (§4.8.5), wherever they sit: nested subsystems,
