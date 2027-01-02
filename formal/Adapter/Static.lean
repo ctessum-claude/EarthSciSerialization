@@ -1076,6 +1076,15 @@ private def recurrenceReport (doc : Json) : Except String Json := do
             ("axis", toJson (members.head?.map axis))]) :: reports
   return .arr reports.reverse.toArray
 
+/-- The first `recurrence_*` error of a document, as its code and place. A document that
+the evaluator cannot read for another reason has none here. -/
+def recurrenceFault (text : String) : Option (String × String) :=
+  match Json.parse text >>= recurrenceReport with
+  | .ok _ => none
+  | .error message => match message.splitOn ": " with
+    | code :: path :: _ => if code.startsWith "recurrence_" then some (code, path) else none
+    | _ => none
+
 def recurrences : List String → IO UInt32
   | [] => do
     let input ← (← IO.getStdin).readToEnd
