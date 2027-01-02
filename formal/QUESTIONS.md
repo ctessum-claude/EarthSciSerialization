@@ -1406,3 +1406,13 @@ with a pending question among its own clauses.
 - Readings: (a) the exception holds only in a node with one range, where there is no second loop to couple; (b) there is no exception.
 - Model: (a) (`Esm.Validity.pairFaults`).
 - Recommendation: (b), unless a document in use needs the exception. None under `tests/` or `lib/` does.
+
+## Q-195 esm-spec.md §11.4.3, §4.3.4: may a whole initial value have fewer axes than its state?
+- Clauses: `spec.4.3.4.whole-rhs-broadcasts-by-position`
+- Phase: 5
+- Found by: random documents, comparing `esm-lean validate` with the bindings
+- Problem: §4.3.4 pads the trailing axes that an array without index sets lacks, so `w ~ reshape(c, [5])` with `w` of 5 by 2 cells repeats each value along the second axis. For a whole initial value the same paragraph says that it "sets only the cells it covers, §11.4.3". The text does not say whether `ic(w) ~ reshape(c, [5])` is padded, covers part of `w`, or is an error.
+- What the bindings do: none reports it in validation. Python and Rust refuse it when they evaluate ("ndim=1, which does not match the 2-D lifted target grid"), without `array_shape_mismatch`. Python accepts `reshape(c, [5, 1])` and repeats it. Julia was not run.
+- Readings: (a) refused with `array_shape_mismatch`; (b) padded, as for a definition.
+- Model: (a) (`Esm.Validity.startsInside`), which agrees with the refusals of Python and Rust.
+- Recommendation: (b), for one rule in both places.
