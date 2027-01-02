@@ -230,9 +230,9 @@
     "spec.10.3.replacement-not-algebraic"
    ],
    "statement": "The adapter's implicit-equation test accepts an equation for a name x exactly when its left side is not a bare name, the left side's op is not D, ic, index or faq, and x occurs free on the left side or in a contribution of the right side: as a reference no enclosing node binds, reached through any field that holds expressions (`args`, `values`, `expr`, `filter`, `key`, `lower`, `upper` and the bounds in `ranges`), or as a join name its own node does not bind.",
-   "lean_statement": "∀ (decls : Std.HashMap String Adapter.Flatten.Variable) (equation : Esm.Coupling.Couple.Equation Adapter.Flatten.Head Adapter.Flatten.Contribution) (x : String), (Adapter.Flatten.coupleOps decls).implicitMention equation x = true ↔ ((∀ name, equation.head.2.2 ≠ .str name) ∧ (Adapter.Flatten.opName equation.head.2.2).getD \"\" ∉ [\"D\", \"ic\", \"index\", \"faq\"]) ∧ (Adapter.Flatten.Occurs x [] equation.head.2.2 ∨ ∃ t ∈ equation.terms, Adapter.Flatten.Occurs x [] t.1)",
+   "lean_statement": "∀ (decls : Std.HashMap String Esm.Flattening.Variable) (equation : Esm.Coupling.Couple.Equation Esm.Flattening.Head Esm.Flattening.Contribution) (x : String), (Esm.Flattening.coupleOps decls).implicitMention equation x = true ↔ ((∀ name, equation.head.2.2 ≠ .str name) ∧ (Esm.Flattening.opName equation.head.2.2).getD \"\" ∉ [\"D\", \"ic\", \"index\", \"faq\"]) ∧ (Esm.Flattening.Occurs x [] equation.head.2.2 ∨ ∃ t ∈ equation.terms, Esm.Flattening.Occurs x [] t.1)",
    "status": "proven",
-   "theorem": "Adapter.Flatten.coupleOps_implicitMention"
+   "theorem": "Esm.Flattening.coupleOps_implicitMention"
   },
   {
    "id": "P-couple-adapter-pool-is-apply",
@@ -241,9 +241,9 @@
     "spec.10.3.replacement-needs-algebraic-table"
    ],
    "statement": "For any declarations, equation pool, target, transform and term, one indexed connector step the adapter runs (Pool.apply with coupleOps) yields, on the pool's equation list, exactly what the specification apply (coupleOps decls) yields, refusals included.",
-   "lean_statement": "∀ (decls : Std.HashMap String Adapter.Flatten.Variable) (pool : Esm.Coupling.Couple.Pool (Adapter.Flatten.coupleOps decls)) (target : String) (transform : Esm.Coupling.Couple.Transform) (term : Adapter.Flatten.Contribution), (pool.apply target transform term).map (·.equations.toList) = Esm.Coupling.Couple.apply (Adapter.Flatten.coupleOps decls) pool.equations.toList target transform term",
+   "lean_statement": "∀ (decls : Std.HashMap String Esm.Flattening.Variable) (pool : Esm.Coupling.Couple.Pool (Esm.Flattening.coupleOps decls)) (target : String) (transform : Esm.Coupling.Couple.Transform) (term : Esm.Flattening.Contribution), (pool.apply target transform term).map (·.equations.toList) = Esm.Coupling.Couple.apply (Esm.Flattening.coupleOps decls) pool.equations.toList target transform term",
    "status": "proven",
-   "theorem": "Adapter.Flatten.coupleOps_pool_apply"
+   "theorem": "Esm.Flattening.coupleOps_pool_apply"
   },
   {
    "id": "P-couple-adapter-pool-fold-is-apply",
@@ -252,9 +252,9 @@
     "spec.10.3.replacement-needs-algebraic-table"
    ],
    "statement": "For any declarations, pool and sequence of connector steps, folding the adapter's indexed steps over the pool yields, on its equation list, exactly what folding the specification apply (coupleOps decls) over that list yields, the first refusal included.",
-   "lean_statement": "∀ (decls : Std.HashMap String Adapter.Flatten.Variable) (steps : List (String × Esm.Coupling.Couple.Transform × Adapter.Flatten.Contribution)) (pool : Esm.Coupling.Couple.Pool (Adapter.Flatten.coupleOps decls)), (steps.foldlM (fun (p : Esm.Coupling.Couple.Pool (Adapter.Flatten.coupleOps decls)) s => p.apply s.1 s.2.1 s.2.2) pool).map (·.equations.toList) = steps.foldlM (fun eqs s => Esm.Coupling.Couple.apply (Adapter.Flatten.coupleOps decls) eqs s.1 s.2.1 s.2.2) pool.equations.toList",
+   "lean_statement": "∀ (decls : Std.HashMap String Esm.Flattening.Variable) (steps : List (String × Esm.Coupling.Couple.Transform × Esm.Flattening.Contribution)) (pool : Esm.Coupling.Couple.Pool (Esm.Flattening.coupleOps decls)), (steps.foldlM (fun (p : Esm.Coupling.Couple.Pool (Esm.Flattening.coupleOps decls)) s => p.apply s.1 s.2.1 s.2.2) pool).map (·.equations.toList) = steps.foldlM (fun eqs s => Esm.Coupling.Couple.apply (Esm.Flattening.coupleOps decls) eqs s.1 s.2.1 s.2.2) pool.equations.toList",
    "status": "proven",
-   "theorem": "Adapter.Flatten.coupleOps_pool_fold"
+   "theorem": "Esm.Flattening.coupleOps_pool_fold"
   },
   {
    "id": "P-composed-derivative-loops-same-indices",
@@ -358,9 +358,9 @@
     "spec.10.3.replacement-not-algebraic"
    ],
    "statement": "The adapter's implicit-equation test accepts an equation for a name x exactly when its left side is not a bare name, the left side's op is not D, ic, index or faq, and x is referenced on the left side or in a contribution of the right side.",
-   "lean_statement": "∀ (decls : Std.HashMap String Adapter.Flatten.Variable) (equation : Esm.Coupling.Couple.Equation Adapter.Flatten.Head Adapter.Flatten.Contribution) (x : String), (Adapter.Flatten.coupleOps decls).implicitMention equation x = true ↔ ((∀ name, equation.head.2.2 ≠ .str name) ∧ (Adapter.Flatten.opName equation.head.2.2).getD \"\" ∉ [\"D\", \"ic\", \"index\", \"faq\"]) ∧ (Adapter.Flatten.ScalarOccurs x equation.head.2.2 ∨ ∃ t ∈ equation.terms, Adapter.Flatten.ScalarOccurs x t.1)",
+   "lean_statement": "∀ (decls : Std.HashMap String Esm.Flattening.Variable) (equation : Esm.Coupling.Couple.Equation Esm.Flattening.Head Esm.Flattening.Contribution) (x : String), (Esm.Flattening.coupleOps decls).implicitMention equation x = true ↔ ((∀ name, equation.head.2.2 ≠ .str name) ∧ (Esm.Flattening.opName equation.head.2.2).getD \"\" ∉ [\"D\", \"ic\", \"index\", \"faq\"]) ∧ (Esm.Flattening.ScalarOccurs x equation.head.2.2 ∨ ∃ t ∈ equation.terms, Esm.Flattening.ScalarOccurs x t.1)",
    "previous_status": "proven",
-   "previous_theorem": "Adapter.Flatten.coupleOps_implicitMention",
+   "previous_theorem": "Esm.Flattening.coupleOps_implicitMention",
    "superseded_by": [
     "P-couple-implicit-mention-adapter-every-field"
    ],

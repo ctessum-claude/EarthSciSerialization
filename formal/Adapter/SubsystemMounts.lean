@@ -2,6 +2,8 @@ import Adapter.OperatorImports
 import Adapter.CouplingRewrite
 import Esm.Document.Source.MarkdownDoc
 import Esm.Document.Source.TypstDoc
+import Esm.Document.Version
+import Esm.Flattening.LiftOver
 
 /-! Local subsystem mounts (esm-spec §4.7 and §9.7.10). Close and lower each
 file in its own vocabulary, then rename and merge its axes at the edge. -/
@@ -12,6 +14,7 @@ open Esm.Document (Json)
 open Esm.Rewrite
 open Esm.Rewrite.Imports
 open System (FilePath)
+open Esm.Flattening (LiftOver.field LiftOver.readAxes)
 
 abbrev ScopePath := List String
 abbrev Additions := List (ScopePath × List Json)
@@ -155,7 +158,7 @@ private def readDocument (source : Source) : IO (Except Failure Json) := do
       let raw ← parsed.mapError (fun error => readError s!"{source.path}: {error}")
       checkComponentKeys raw
       checkDottedDeclarationKeys raw
-      pure (Doc.spellRules false raw (omitFaqDefaults := false))
+      pure (Doc.loadSpelling raw)
   catch error => return .error (readError s!"{source.path}: {error}")
 
 private def selectComponent (source : Source) (document edge : Json) (expected : Option Kind) :
@@ -466,6 +469,8 @@ mutual
 private partial def loadScope (context : Context) (source : Source) (stack : List String)
     (authored : Json) (target : Option Target) (overrides : Metaparameters.Bindings)
     (parentPrecision : Option Json) : Loader FileScope := do
+  if Esm.Document.Version.placeholderTooOld authored then
+    liftResult (.error ⟨"placeholder_version_too_old", s!"{source.path}: placeholder arrives at esm 2.8.0"⟩)
   let (authoredAdditions, original) ← liftResult (CouplingRewrite.collect source.path authored)
   let rebased := match target with
     | none => authoredAdditions
@@ -537,6 +542,8 @@ private partial def loadScope (context : Context) (source : Source) (stack : Lis
       liftResult (lowerMounted withAxes authored roots)
     | _, _ => pure (CouplingRewrite.replaceBodies withAxes updates, [])
   let result := if hasAxes then set lowered "index_sets" (.obj folded) else remove lowered "index_sets"
+  -- §9.3: a mounted file's enum nodes are resolved against its own block at the edge.
+  let result ← if target.isSome then liftResult (LibraryEnums.lowerDocument result) else pure result
   let forwarded := projected.filterMap fun (index, body) =>
     if localCount ≤ index then some (index - localCount, body) else none
   return ⟨result, ownAxes, registries.axes.owners, forwarded⟩
@@ -550,8 +557,6 @@ private partial def loadNode (context : Context) (env : Environment) (scope : Co
     let .str ref := ref | throw (readError s!"{name}: ref must be a string")
     if (get node "url_substitutions").isSome then
       throw (readError s!"{name}: url_substitutions are unavailable in the rewrite adapter")
-    if ((get node "lift_over").map Imports.strings).any (!·.isEmpty) then
-      liftResult (.error ⟨"unsupported_construct", s!"{name}: lift_over at a mount"⟩)
     let source ← resolveRef env.source ref
     if env.stack.contains source.identity then
       throw (readError (" → ".intercalate (env.stack.reverse ++ [source.identity])))
@@ -599,6 +604,12 @@ private partial def loadNode (context : Context) (env : Environment) (scope : Co
         else liftResult (carryPrecision kind name env.precision precision component)
       | none => pure component
     let component := if expected.isSome then remove component "tests" else component
+    -- The lift is the last step of the edge (§4.7). `Esm.Flattening.LiftOver` applies it.
+    let component ← match get node LiftOver.field with
+      | none => pure component
+      | some axes => do
+        let axes ← liftResult (LiftOver.readAxes name component axes)
+        pure (set component LiftOver.field (.arr (axes.map .str)))
     let transforms := if renames.isEmpty then mounted.transforms
       else mounted.transforms.map fun (index, body) => (index, renameExpressionAxes renames body)
     return (component, ⟨axes, sources⟩, transforms)

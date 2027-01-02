@@ -1,11 +1,11 @@
-import Adapter.FlattenShapes
+import Esm.Flattening.Shapes
 import Esm.Flatten.Lift
 
 /-! The pointwise lift (esm-spec §10.5, esm-libraries-spec §4.7.5) and the
 elementwise lift of a definition application (esm-spec §9.6.11). Both read a
 right-hand side at a cell of a grid (`cell`) and range it over the grid (`wrap`). -/
 
-namespace Adapter.Flatten.Lift
+namespace Esm.Flattening.Lift
 
 open Esm.Document (Json)
 open Esm.Rewrite.Imports (Entries Failure get set string?)
@@ -35,7 +35,7 @@ def Grid.gather (grid : Grid) (array : Json) (axes : List String) : Except Failu
   for axis in axes do
     let some loop := positions.lookup axis
       | throw ⟨"array_shape_mismatch",
-        s!"{Doc.render array} is on {axis}, which the result's index sets {grid.axes} do not name"⟩
+        s!"{Esm.Document.render array} is on {axis}, which the result's index sets {grid.axes} do not name"⟩
     positions := positions.erase (axis, loop)
     loops := Json.str loop :: loops
   return .obj [("op", .str "index"), ("args", .arr (array :: loops.reverse))]
@@ -68,19 +68,19 @@ partial def cell (system : Shapes.System) (grid : Grid) (operator : Bool) (bound
     match answer with
     | some [] => return array
     | some axes => (grid.gather array axes : Except Failure Json)
-    | none => throw (unsupported s!"lift of an array whose index sets are undecided: {Doc.render tree}")
+    | none => throw (unsupported s!"lift of an array whose index sets are undecided: {Esm.Document.render tree}")
   match tree with
   | .str _ => whole tree
   | .obj fields =>
     let some op := get tree "op" >>= string? | return tree
     let args := match get tree "args" with | some (.arr args) => args | _ => []
-    let bare := Json.obj (fields.filter (·.1 != Rewrite.applicationField))
+    let bare := Json.obj (fields.filter (·.1 != Esm.Rewrite.applicationField))
     if system.unread then
       -- The expansion dropped these, but they have to be readable there.
-      for argument in Rewrite.applicationArguments tree "unread" do
+      for argument in Esm.Rewrite.applicationArguments tree "unread" do
         let _ ← cell system grid operator bound argument
     let inner := Esm.Rewrite.loopNames fields ++ bound
-    if op == Rewrite.appliedNameOp then
+    if op == Esm.Rewrite.appliedNameOp then
       if let [name] := args then return ← cell system grid operator bound name
     match op, args with
     | "makearray", _ =>
@@ -113,7 +113,7 @@ partial def holdsApplication (system : Shapes.System) (tree : Json) (inside : Bo
   let .obj fields := tree | return false
   if ← Shapes.isElementwise system bound tree then return true
   let some op := get tree "op" >>= string? | return false
-  let inside := inside || (get tree Rewrite.applicationField).isSome
+  let inside := inside || (get tree Esm.Rewrite.applicationField).isSome
   let args := match get tree "args" with | some (.arr args) => args | _ => []
   let inner := Esm.Rewrite.loopNames fields ++ bound
   match op, args, get tree "output_idx" with
@@ -162,7 +162,7 @@ private partial def makearrays : Json → List Json
   | tree@(.obj fields) =>
     if (get tree "op" >>= string?) == some "makearray" then [tree]
     else fields.flatMap fun (key, value) =>
-      if key == Rewrite.applicationField then [] else makearrays value
+      if key == Esm.Rewrite.applicationField then [] else makearrays value
   | _ => []
 
 /-- Every `index` of a named array, at any depth: the name and its subscripts. -/
@@ -173,7 +173,7 @@ private partial def gathers : Json → List (String × List Json)
       | some "index", some (.arr (.str name :: subscripts)) => [(name, subscripts)]
       | _, _ => []
     own ++ fields.flatMap fun (key, value) =>
-      if key == Rewrite.applicationField then [] else gathers value
+      if key == Esm.Rewrite.applicationField then [] else gathers value
   | _ => []
 
 private partial def firstName : Json → Option String
@@ -218,7 +218,7 @@ private def operatorGrid (shapes : Std.HashMap String (Option (List String))) (i
     | [axis], _ | _, [axis] => axes := axes ++ [axis]
     | _, _ =>
       let axis := s!"_liftdim{dimension + 1}_{size}"
-      let entry := Json.obj [("kind", .str "interval"), ("size", (Doc.toJNum? size 0).map Json.num |>.getD .null)]
+      let entry := Json.obj [("kind", .str "interval"), ("size", (Esm.Document.toJNum? size 0).map Json.num |>.getD .null)]
       match (indexSets ++ synthetic).lookup axis with
       | none => synthetic := synthetic ++ [(axis, entry)]
       | some _ => unless size? (indexSets ++ synthetic) axis == some size do
@@ -291,4 +291,4 @@ def Result.sizes (result : Result) (indexSets : Entries) (grid : Grid) : Json :=
   .arr (grid.axes.map fun axis =>
     ((indexSets ++ result.synthetic).lookup axis >>= (get · "size")).getD .null)
 
-end Adapter.Flatten.Lift
+end Esm.Flattening.Lift

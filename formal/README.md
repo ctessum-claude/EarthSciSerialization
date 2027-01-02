@@ -29,7 +29,7 @@ written from a binding's source. It serves three purposes:
 | `Esm/Closed/` | Reference definitions (interpolation, calendar, keys and ranks, planar overlap) and the theorems that each standard-library template, expanded and evaluated, computes its reference |
 | `Esm/Determinism.lean` | Ordered distinct keys, dense ranks, exact equality matches and exact additive group-by (CONFORMANCE §5.5). The determinism harness compares model output on the existing producer fixtures and their input variants. |
 | `Esm/Reactions/Stoichiometry.lean` | Exact rational stoichiometry and kernel-checked conservation weights for the real mass-action ODE (§7.4) |
-| `Esm/Reactions/Lowering.lean` | The §4.6.2 reaction lowering (rate law, net coefficient, per-species sum), generic in the coefficient and output types; the flatten adapter instantiates it |
+| `Esm/Reactions/Lowering.lean` | The §4.6.2 reaction lowering (rate law, net coefficient, per-species sum), generic in the coefficient and output types; `Esm/Flattening/Reactions.lean` instantiates it |
 | `Esm/Reactions/LoweringProofs.lean` | The lowering, with exact decimal coefficients and expression trees, evaluates to each species' tendency, which equals the stoichiometric product |
 | `Esm/Scoping/Paths.lean` | Scoped references (§4.6, §4.9.2): the segment walk finds exactly the declared paths and agrees with the dotted-name lookup |
 | `Esm/Flatten/Namespacing.lean` | Flattening's namespacing step: the flat name list is the document's dotted variable paths, the flat system read back is the hierarchical one (each reference and join name resolved in its owner's scope, first segment deciding, under any loop symbols, for any left-hand side and declared shape), and the flat balance counts are the components' sums; the flatten adapter uses its component list, name list and name resolution |
@@ -450,20 +450,27 @@ captures that name when `outer` is later instantiated.
 
 ## Flattening conformance
 
-`esm-lean flatten <document.esm>` expands operator references and flattens
-models and reaction systems with `variable_map`, `operator_compose`,
-and additive or multiplicative `couple` edges. It also expands
-`coupling_import` entries. The JSON output
-carries declaration-ordered maps, qualified references, per-equation provenance,
-and parameter updates with their loader fields. Local mounts use the same loader
-as the whole-document rewrite. Data updates resolve against the merged source
-registry, with the assembling document's declarations taking precedence.
-Reaction equations follow the tree and binary64 coefficient rules in
-esm-libraries-spec §4.6.2. Right-hand-side time derivatives resolve
-against the assembled equations after coupling. Scheduled update expressions
-retain `Pre` reads of qualified variables.
+`esm-lean flatten <document.esm>` expands operator references and flattens a
+document. The JSON output carries declaration-ordered maps, qualified references,
+per-equation provenance, and parameter updates with their loader fields.
 
-The adapter reads the components into the tree of `Esm/Flatten/Namespacing.lean`
+`Esm/Flattening/` holds the rules, in the order `System.flatten` applies them:
+
+| File | Step |
+|---|---|
+| `Components.lean`, `Equations.lean`, `Events.lean` | read each component's declarations, equations, initialization equations, guesses and events under their flat names |
+| `Reactions.lean` | a reaction system as the model of its equations (esm-libraries-spec §4.6.2) |
+| `LiftOver.lean`, `PerCell.lean` | components mounted with `lift_over`, one copy per cell (esm-spec §4.7) |
+| `OperatorCompose.lean`, `Placeholder.lean` | `operator_compose`, and an operator model's intermediates per state (esm-spec §6.4) |
+| `Connectors.lean`, `VariableMap.lean` | `couple` and `variable_map` |
+| `Shapes.lean`, `Lift.lean`, `LiftEquations.lean`, `Cells.lean` | the pointwise lift, and the elementwise lift of an operator application |
+| `Tendencies.lean` | time derivatives on a right-hand side |
+| `Checks.lean`, `Collect.lean` | the checks of the coupled system, and the flattened system itself |
+
+`Adapter/Flatten.lean` loads the document (mounts, imports, definitions) and prints
+the result.
+
+The flattener reads the components into the tree of `Esm/Flatten/Namespacing.lean`
 and takes its component list, flat names and per-reference resolution from
 there. For components with declarations of any shape and equations with any
 left-hand side, the model proves that namespacing keeps the value of both sides
@@ -473,30 +480,45 @@ each reference read as esm-spec §4.6 says (its first segment decides: a local
 subsystem key is read below the owner only), against a hierarchical system
 defined by recursion on the tree; and that the flat counts of unknowns and
 equations add up over the top-level components (`properties/flatten.json`).
-The reaction lowering, the reading of JSON into terms, rules and equation
-kinds, and the JSON expression walk that applies the resolution are not
-proved. The adapter refuses a dotted independent variable and an empty walked
-key, and checks the equation balance of the whole flattened system, leaving
-out a reaction-system species no equation targets (esm-spec §4.9.4). The
-adapter looks names up in a hash index whose lookup is proved equivalent to
-the model's list lookup.
+The reading of JSON into terms, rules and equation kinds, the JSON expression
+walk that applies the resolution, both lifts and the placeholder expansion are
+tested, not proved.
 
-Two lifts run on the coupled equations, before time derivatives resolve: the
-pointwise lift (esm-spec §10.5, esm-libraries-spec §4.7.5) and the elementwise
-lift of an operator application (§9.6.11). They are tested, not proved, except
-the check that a component has one grid. References are expanded first, so the
-output holds no cellwise variant. The region cover of §4.9.4 is checked for every
-arrayed unknown an equation writes.
+References are expanded first, so the output holds no cellwise variant and its
+`template_registry` is empty. What the flattener refuses with
+`unsupported_construct`:
+
+- an array operand without a name beside an application of a definition to an
+  array, when the operand's index sets cannot be decided;
+- two initial conditions of one variable whose cells cannot be read off;
+- a reserved `lifting` other than `pointwise` on an expression transform
+  (esm-spec §10.5 refuses it at build);
+- a coupling transform whose axis name a mount renames.
 
 Run `python3 scripts/run-lean-flatten-conformance.py` after `lake build` to check
-the flattener against the shared fixtures. It scores every case and refusal of
-`tests/conformance/flatten/cases.json` and `tests/conformance/flatten_wire`
-except the ones it lists with a reason, and a listed case that starts to match
-or is refused with another code fails the run. It also checks a mounted
-reaction system and its inline twin, the reaction lowering form corpus, the
-region cover, join names, coupling behavior and event affect-target
-diagnostics. Events, `guesses`, registered update handlers and `lift_over`
-mounts remain open; the flattener refuses them.
+the flattener against the shared fixtures: every case and refusal of
+`tests/conformance/flatten/cases.json`, `flatten_wire`, `placeholder_instances`
+and `placeholder_axes`, and the hosts of `lift_over`, except the cases it lists
+with a reason. A listed case that starts to match, or is refused with another
+code, fails the run.
+
+## Saved documents
+
+`esm-lean save <document.esm>` writes the document a binding writes after it has
+loaded one (esm-spec §9.6.4 rule 5): mounts resolved in place, operator calls and
+the definitions they need kept in one `operators` block for each component
+(`Esm/Rewrite/Registry.lean`), enum symbols lowered, and the declared version raised
+to what the document then holds (`Esm/Document/Save.lean`). Every other field is as
+the author wrote it. A library of operators is saved as it is. It refuses with
+`unsupported_construct`:
+
+- a component that `lift_over` mounts;
+- a library of operators that imports another;
+- a subsystem that rewrites a definition of the component around it differently,
+  or one that holds another definition of that name and still reaches it.
+
+Run `python3 scripts/run-lean-save-conformance.py` to check every fixture of
+`tests/conformance/round_trip/manifest.json`.
 
 ## Flux and reaction conservation
 

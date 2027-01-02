@@ -206,6 +206,66 @@ theorem Box.grid_contains : ∀ (box : Box) (cell : List Int),
 /-- How many of the grids hold the cell. -/
 def writes (grids : List Grid) (cell : List Int) : Nat := grids.countP (·.contains cell)
 
+/-- Whether two ranges hold an index in common: one period from the later start
+is enough to look at. -/
+def Axis.meets (a b : Axis) : Bool :=
+  (List.range (Nat.lcm (a.skip + 1) (b.skip + 1))).any fun k =>
+    a.holds (max a.start b.start + k) && b.holds (max a.start b.start + k)
+
+theorem Axis.meets_iff (a b : Axis) : a.meets b = true ↔ ∃ i, a.holds i = true ∧ b.holds i = true := by
+  simp only [Axis.meets, List.any_eq_true, List.mem_range, Bool.and_eq_true]
+  constructor
+  · rintro ⟨k, _, here⟩
+    exact ⟨_, here⟩
+  · rintro ⟨i, inA, inB⟩
+    obtain ⟨⟨lowA, highA⟩, stepA⟩ := Axis.holds_iff.1 inA
+    obtain ⟨⟨lowB, highB⟩, stepB⟩ := Axis.holds_iff.1 inB
+    have positive : 0 < Nat.lcm (a.skip + 1) (b.skip + 1) := Nat.lcm_pos (by omega) (by omega)
+    have dvdA : ((a.skip + 1 : Nat) : Int) ∣ (Nat.lcm (a.skip + 1) (b.skip + 1) : Nat) :=
+      Int.natCast_dvd_natCast.2 (Nat.dvd_lcm_left ..)
+    have dvdB : ((b.skip + 1 : Nat) : Int) ∣ (Nat.lcm (a.skip + 1) (b.skip + 1) : Nat) :=
+      Int.natCast_dvd_natCast.2 (Nat.dvd_lcm_right ..)
+    generalize Nat.lcm (a.skip + 1) (b.skip + 1) = period at positive dvdA dvdB
+    generalize start_ : max a.start b.start = start
+    have nonneg := Int.emod_nonneg (i - start) (by omega : (period : Int) ≠ 0)
+    have below := Int.emod_lt_of_pos (i - start) (by omega : (0 : Int) < period)
+    have small : (i - start) % (period : Int) ≤ i - start := emod_le_self (by omega) (by omega)
+    have back : (period : Int) ∣ i - (start + (i - start) % period) := by
+      have := Int.mul_ediv_add_emod (i - start) period
+      exact ⟨(i - start) / period, by omega⟩
+    refine ⟨((i - start) % period).toNat, by omega, ?_⟩
+    rw [Int.toNat_of_nonneg nonneg]
+    refine ⟨Axis.holds_iff.2 ⟨by omega, ?_⟩, Axis.holds_iff.2 ⟨by omega, ?_⟩⟩
+    · have := Int.dvd_sub stepA (Int.dvd_trans dvdA back)
+      rwa [show i - a.start - (i - (start + (i - start) % period)) =
+        start + (i - start) % period - a.start by omega] at this
+    · have := Int.dvd_sub stepB (Int.dvd_trans dvdB back)
+      rwa [show i - b.start - (i - (start + (i - start) % period)) =
+        start + (i - start) % period - b.start by omega] at this
+
+/-- Whether two grids hold a cell in common. -/
+def Grid.meets : Grid → Grid → Bool
+  | [], [] => true
+  | a :: as, b :: bs => a.meets b && Grid.meets as bs
+  | _, _ => false
+
+theorem Grid.meets_iff : ∀ a b : Grid,
+    a.meets b = true ↔ ∃ cell, a.contains cell = true ∧ b.contains cell = true
+  | [], [] => by simpa [Grid.meets] using ⟨[], rfl⟩
+  | [], _ :: _ | _ :: _, [] => by
+    simp only [Grid.meets, Bool.false_eq_true, false_iff, not_exists, not_and]
+    intro cell
+    cases cell <;> simp [Grid.contains]
+  | a :: as, b :: bs => by
+    simp only [Grid.meets, Bool.and_eq_true, Axis.meets_iff, Grid.meets_iff as bs]
+    constructor
+    · rintro ⟨⟨i, inA, inB⟩, cell, here, there⟩
+      exact ⟨i :: cell, by simp [Grid.contains, *], by simp [Grid.contains, *]⟩
+    · rintro ⟨_ | ⟨i, cell⟩, here, there⟩
+      · simp [Grid.contains] at here
+      · simp only [Grid.contains, Bool.and_eq_true] at here there
+        exact ⟨⟨i, here.1, there.1⟩, cell, here.2, there.2⟩
+
 /-! ## Finding a cell not written exactly once -/
 
 /-- The rest of each grid that holds index `i` on its first axis. -/

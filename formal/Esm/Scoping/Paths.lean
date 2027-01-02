@@ -6,7 +6,7 @@ A reference `s₁.s₂.….sₙ` is split on `"."`; `sₙ` names a variable and 
 preceding segments walk the subsystem hierarchy, one segment per level, at
 any depth. The other way to resolve a reference is to list every variable
 once under its dotted path (`paths` joined by `dotted`) and look the whole
-reference up in that list; the flatten adapter (`Adapter/Flatten.lean`)
+reference up in that list; the flattener (`Esm/Flattening/System.lean`)
 resolves this way. The two agree when no declared key contains a `"."`; a key
 that does can be listed but never walked (Q-124).
 `Esm.Flatten.qualifiedNames_eq_dotted_paths` proves that the flattener's name list

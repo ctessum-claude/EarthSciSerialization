@@ -1353,6 +1353,25 @@ with a pending question among its own clauses.
 - Phase: 5
 - Found by: comparing §4.9.2 with the Lean flattener before naming Lean the definition
 - Problem: §4.9.2 says the walk along a dotted path also applies to the system position of a coupling entry (`systems`, `from`, `to`), so `"EarthSystem.Atmosphere.Chemistry"` names a subsystem. The Lean flattener's `operator_compose` accepts only top-level systems and refuses any other with `unresolved_scoped_ref`. That refusal is in `formal/Adapter/Flatten.lean` (`applyCompose`), not in a definition the spec names.
-- What the bindings do: not compared.
+- What the bindings do: Python accepts such an entry and then ignores it, without a warning. Rust looks the system up among the top-level components only. Go, Julia and TypeScript were not run.
 - Readings: (a) as the prose says, and the Lean flattener is to be extended; (b) `operator_compose` takes top-level systems only, and the prose is to be narrowed.
-- Model: (b), without a ruling. The prose holds.
+- Settled 2027-01-02, without a ruling: the prose holds, which is reading (a). `Esm.Flattening.CouplingEntry` and `applyCompose` take a system at any depth, and a path that names none is `unresolved_scoped_ref`. Checked by `check_nested_systems` in `scripts/run-lean-flatten-conformance.py`. The bindings are still to be fixed.
+
+## Q-200 esm-spec.md §5.6, esm-libraries-spec.md §4.7.5: does a coupling entry of type `event` put an event into the flattened system?
+- Clauses: none
+- Phase: 5
+- Found by: carrying events through the Lean flattener
+- Problem: esm-spec §5.6 says an event across systems can be given as a coupling entry of type `event`. The field table of esm-libraries-spec §4.7.5 builds `continuous_events` and `discrete_events` from the components' events only, and says nothing of such an entry.
+- What the bindings do: none was found to add one to the flattened events. The entry is accepted and has no effect.
+- Readings: (a) the entry is an event of the flattened system, its names scoped already, after the components' events; (b) it is recorded with the coupling and a simulation does not run it, in which case §5.6 should say so.
+- Model: (b), the table as written.
+- Recommendation: (a). An accepted event that never fires gives a wrong result without a message.
+
+## Q-201 esm-libraries-spec.md §4.7.5: what does the flattened system call the guesses?
+- Clauses: none
+- Phase: 5
+- Found by: carrying initialization equations through the Lean flattener
+- Problem: step 2 renames the names in `guesses`, so they survive flattening, but the field table of the flattened system has no field for them.
+- What the bindings do: not compared. The shared corpus records none.
+- Readings: (a) a field `guesses`, unknown to expression, in declaration order; (b) guesses are not part of the flattened system, and step 2 need not name them.
+- Model: (a), printed only when the document has one.

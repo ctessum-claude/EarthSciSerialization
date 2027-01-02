@@ -130,7 +130,17 @@ INVALID_LOAD = (
     "subsystem_index_set_conflict.esm",
     "subsystem_ref_is_library.esm",
 )
-COLLECTIONS = ("equations", "initialization_equations", "reactions", "constraint_equations")
+COLLECTIONS = (
+    "equations",
+    "initialization_equations",
+    "reactions",
+    "constraint_equations",
+    "variables",
+    "parameters",
+    "guesses",
+    "continuous_events",
+    "discrete_events",
+)
 
 
 def component(document):
@@ -161,7 +171,8 @@ def compare(adapter, directory, fixture, expected, mode):
         raise AssertionError(golden.stderr.decode().strip())
     normalized = json.loads(golden.stdout)
     _, authored = component(normalized)
-    projection = {key: authored[key] for key in COLLECTIONS if key in authored}
+    keys = COLLECTIONS[:4] if mode == "roots" else COLLECTIONS
+    projection = {key: authored[key] for key in keys if key in authored}
     result = json.loads(actual.stdout)
     if mode == "emitted":
         if "operators" in authored:

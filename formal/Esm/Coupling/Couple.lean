@@ -9,8 +9,8 @@ in the right-hand-side terms.
 
 An equation is a head (its left-hand side, plus whatever the caller keeps
 beside it) and its contribution list: the right-hand side is the sum of the
-contributions (esm-libraries-spec §4.7.5, "Per-term provenance"). The flatten
-adapter (`Adapter/Flatten.lean`, `coupleOps`) runs this code with JSON terms.
+contributions (esm-libraries-spec §4.7.5, "Per-term provenance"). The
+flattener (`Esm/Flattening/Connectors.lean`) runs this code with JSON terms.
 
 * `additive` appends a contribution to the target's tendency.
 * `multiplicative` collapses the target's tendency into one contribution, the

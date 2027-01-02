@@ -68,6 +68,27 @@ def lowerBody (enums : Json) (params : List String) (symbols : Symbols) (body : 
     Except Failure Json :=
   if containsEnum body then lowerNodes enums params symbols body else pure body
 
+/-- Resolve every enum node a component writes, those of its inline subsystems included,
+against its file's `enums`. Its definitions are resolved by `lowerOwnBodies`. -/
+partial def lowerComponent (enums component : Json) : Except Failure Json := do
+  let .obj fields := component | return component
+  return .obj (← fields.mapM fun (key, value) => do
+    match key, value with
+    | "operators", _ => return (key, value)
+    | "subsystems", .obj children =>
+      return (key, .obj (← children.mapM fun (name, child) => return (name, ← lowerComponent enums child)))
+    | _, _ => return (key, ← lowerBody enums [] [] value))
+
+/-- `lowerComponent` on every component of a document, and its coupling entries. -/
+def lowerDocument (document : Json) : Except Failure Json := do
+  let enums := (get document "enums").getD .null
+  let document ← ["models", "reaction_systems"].foldlM (init := document) fun document key => do
+    let some (.obj components) := get document key | return document
+    return set document key (.obj (← components.mapM fun (name, component) =>
+      return (name, ← lowerComponent enums component)))
+  let some coupling := get document "coupling" | return document
+  return set document "coupling" (← lowerBody enums [] [] coupling)
+
 private def atDefinition (owner : String) (failure : Failure) : Failure :=
   { failure with detail := s!"{owner}: {failure.detail}" }
 

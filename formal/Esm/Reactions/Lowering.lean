@@ -3,7 +3,7 @@ esm-libraries-spec §4.6.2), generic in the coefficient arithmetic and in the
 tree being built.
 
 The `esm-lean flatten` adapter runs this code with binary64 coefficients and
-JSON output (`Adapter/FlattenReactions.lean`). The proofs in
+JSON output (`Esm/Flattening/Reactions.lean`). The proofs in
 `Esm/Reactions/LoweringProofs.lean` run the same code with exact decimal
 coefficients and `Esm.Expr.Ast` output, and evaluate the result. -/
 

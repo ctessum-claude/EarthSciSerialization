@@ -1,4 +1,5 @@
 import Adapter.OrderedJson
+import Esm.Document.Version
 import Adapter.LibraryPath
 import Adapter.LibraryEnums
 import Esm.Rewrite.BodyGraph
@@ -62,11 +63,6 @@ private def forbiddenLibraryKeys (document : Json) : List String :=
   ["models", "reaction_systems", "data_sources", "coupling", "domain"].filter fun key =>
     (get document key).isSome
 
-private def earlierThanImports (document : Json) : Bool :=
-  match ((get document "esm").bind string?).map (·.splitOn ".") with
-  | some (major :: minor :: _) => major.toNat? == some 0 && (minor.toNat?.any (· < 8))
-  | _ => false
-
 private def components (document : Json) : List (String × Entries) :=
   ["models", "reaction_systems"].map fun key => (key, entries document key)
 
@@ -80,14 +76,14 @@ private def checkVersion (document : Json) (source : FilePath) : Except Failure 
     (get document "metaparameters").isSome ||
     (components document).any (fun (_, nodes) =>
       nodes.any fun (_, node) => hasComponentImports node)
-  if usesImports && earlierThanImports document then
+  if usesImports && Esm.Document.Version.isBefore 0 8 document then
     throw ⟨"operator_import_version_too_old", source.toString⟩
 
 private def readDocument (source : FilePath) : IO (Except Failure Json) := do
   try
     let input ← IO.FS.readFile source
     return (OrderedJson.parse input).map
-      (Doc.spellRules false · (omitFaqDefaults := false))
+      Doc.loadSpelling
       |>.mapError fun error => ⟨"operator_import_unresolved", s!"{source}: {error}"⟩
   catch error =>
     return .error ⟨"operator_import_unresolved", s!"{source}: {error}"⟩

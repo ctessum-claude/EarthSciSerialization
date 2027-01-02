@@ -1,11 +1,11 @@
-import Adapter.FlattenTendencies
-import Adapter.Rewrite
+import Esm.Flattening.Tendencies
+import Esm.Rewrite.Applications
 import Esm.Flatten.Namespacing
 
 /-! The value axes of an expression on the flattened system (esm-libraries-spec
 §4.7.5, "Shape inference"). -/
 
-namespace Adapter.Flatten.Shapes
+namespace Esm.Flattening.Shapes
 
 open Esm.Document (Json)
 open Esm.Rewrite.Imports (Failure get string?)
@@ -24,7 +24,7 @@ structure System where
   unread : Bool := false
 
 /-- The value-position arguments of a definition's expansion. -/
-def valueArguments (tree : Json) : List Json := Rewrite.applicationArguments tree "read"
+def valueArguments (tree : Json) : List Json := Esm.Rewrite.applicationArguments tree "read"
 
 /-- An ordered list of index sets, empty for a scalar; `none` is *undecided*. -/
 abbrev Axes := Option (List String)
@@ -101,7 +101,7 @@ end
 partial def hasMakearray : Json → Bool
   | .arr items => items.any hasMakearray
   | tree@(.obj fields) => (get tree "op" >>= string?) == some "makearray" ||
-      fields.any fun (key, value) => key != Rewrite.applicationField && hasMakearray value
+      fields.any fun (key, value) => key != Esm.Rewrite.applicationField && hasMakearray value
   | _ => false
 
 /-- Whether the value arguments of an application, read under `bound`, are arrays:
@@ -120,9 +120,9 @@ def isElementwise (system : System) (bound : List String) (tree : Json) :
 
 /-- `tree` without the marks of the applied view. -/
 partial def unmarked (tree : Json) : Json :=
-  match Rewrite.appliedName tree with
+  match Esm.Rewrite.appliedName tree with
   | .arr items => .arr (items.map unmarked)
-  | .obj fields => .obj ((fields.filter (·.1 != Rewrite.applicationField)).map fun (key, value) =>
+  | .obj fields => .obj ((fields.filter (·.1 != Esm.Rewrite.applicationField)).map fun (key, value) =>
       (key, unmarked value))
   | leaf => leaf
 
@@ -131,15 +131,15 @@ applications have been lifted; one left is refused, unless its expansion is a
 bare name, which stands as an authored one does. -/
 partial def settle (system : System) (bound : List String) (tree : Json) :
     StateT Known (Except Failure) Json := do
-  match Rewrite.appliedName tree with
+  match Esm.Rewrite.appliedName tree with
   | .arr items => return .arr (← items.mapM (settle system bound))
   | .obj fields =>
     if ← isElementwise system bound tree then
       throw ⟨"unsupported_construct", "elementwise application of a definition inside an array node"⟩
     let inner := Esm.Rewrite.loopNames fields ++ bound
-    let fields ← (fields.filter (·.1 != Rewrite.applicationField)).mapM fun (key, value) =>
+    let fields ← (fields.filter (·.1 != Esm.Rewrite.applicationField)).mapM fun (key, value) =>
       return (key, ← settle system inner value)
     return .obj fields
   | leaf => return leaf
 
-end Adapter.Flatten.Shapes
+end Esm.Flattening.Shapes

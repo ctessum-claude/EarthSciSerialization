@@ -41,6 +41,7 @@ import Esm.Scoping.Paths
 import Esm.Flatten.Namespacing
 import Esm.Flatten.Lift
 import Esm.Flatten.Regions
+import Esm.Flattening.System
 import Esm.Coupling.Couple
 import Esm.Coupling.Compose
 import Esm.Coupling.Cells
@@ -77,6 +78,9 @@ import Esm.Units.CanonicalExamples
 import Esm.Units.ScalarCheck
 import Esm.Document.Notation
 import Esm.Document.Json
+import Esm.Document.Render
+import Esm.Document.Version
+import Esm.Document.Save
 import Esm.Document.Number
 import Esm.Document.Strings
 import Esm.Document.Yaml

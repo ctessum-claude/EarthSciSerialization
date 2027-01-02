@@ -1,9 +1,9 @@
-import Adapter.FlattenLift
+import Esm.Flattening.Lift
 import Esm.Flatten.Regions
 
 open Esm.Document (Json)
 open Esm.Flatten.Regions
-open Adapter.Flatten
+open Esm.Flattening
 
 private def unit (i : Int) : Axis := { start := i, stop := i }
 

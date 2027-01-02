@@ -1,4 +1,5 @@
-import Adapter.Decimal
+import Esm.Document.Render
+import Esm.Float64.Shortest
 import Esm.Reactions.Lowering
 import Esm.Rewrite.Imports
 
@@ -9,7 +10,7 @@ until the flattening pass resolves their scopes. The tree itself is
 `Esm/Reactions/LoweringProofs.lean` proves that the same code with exact
 coefficients evaluates to the stoichiometric matrix times the rate vector. -/
 
-namespace Adapter.Flatten.Reactions
+namespace Esm.Flattening.Reactions
 
 
 
@@ -41,7 +42,7 @@ private def literal (value : Float) : Except String Json := do
   let integer := if negative then -magnitude else magnitude
   if numerator % denominator = 0 ∧ -(2 ^ 63 : Int) ≤ integer ∧ integer < 2 ^ 63 then
     return .num (.int integer)
-  let (digits, decimalExponent) := Adapter.Doc.shortest mantissa scale
+  let (digits, decimalExponent) := Esm.F64.Decimal.shortest mantissa scale
   return .num (.dec (decide negative) digits decimalExponent)
 
 private def op (name : String) (args : List Json) : Json :=
@@ -149,4 +150,4 @@ def lower (component : Json) : Except String (Json × List String) := do
   return (.obj [("variables", .obj declarations), ("equations", .arr (derived ++ constraints))],
     participants.eraseDups)
 
-end Adapter.Flatten.Reactions
+end Esm.Flattening.Reactions

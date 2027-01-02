@@ -1,9 +1,12 @@
 import Adapter.OrderedJson
+import Esm.Document.Source.InitMigration
 import Adapter.CouplingRewrite
 import Adapter.LibraryEnums
+import Esm.Rewrite.Applications
 import Esm.Rewrite.BodyGraph
 import Adapter.SubsystemMounts
 import Esm.Rewrite.Definitions
+import Esm.Rewrite.Registry
 import Esm.Rewrite.Match
 
 /-! Reference-preserving and expanded rewrite views of components and documents. -/
@@ -493,29 +496,6 @@ private def putField (items : Values) (key : String) (value : Json) : Values :=
   if (items.lookup key).isSome then items.map fun (k, v) => (k, if k == key then value else v)
   else items ++ [(key, value)]
 
-/-- The field the applied view adds to an expansion's root: `read`, the arguments
-its body reads in value positions, and `unread`, those it never reads. Either may be
-empty: the field also says that the node is an application's expansion. It is not
-part of the document format, and `Adapter.Flatten` removes it. -/
-def applicationField : String := "$application"
-
-/-- The operator the applied view puts around an expansion that is a bare name,
-which has no field of its own. It denotes its operand, and `Adapter.Flatten`
-removes it. -/
-def appliedNameOp : String := "$applied_name"
-
-/-- The arguments an expansion's root records under `key`. -/
-def applicationArguments (tree : Json) (key : String) : List Json :=
-  match (field tree applicationField).bind (field · key) with
-  | some (.arr arguments) => arguments
-  | _ => []
-
-/-- The bare name an `appliedNameOp` node denotes; any other expression as it is. -/
-def appliedName (tree : Json) : Json :=
-  match (field tree "op").bind Imports.string?, field tree "args" with
-  | some name, some (.arr [operand]) => if name == appliedNameOp then operand else tree
-  | _, _ => tree
-
 /-- The operand `index` of `op` with the mark of a bare name removed where it is
 in an array position (§9.6.11). -/
 private def arrayOperand (op : String) (index : Nat) (operand : Json) : Json :=
@@ -733,11 +713,46 @@ private def projectItems (scope : Scope) (component : Json) (mode : Projection)
       children.flatMap (·.2.targets)⟩ : TreeView)
   return (collection, ⟨.arr (views.map (·.tree)), views.flatMap (·.targets)⟩)
 
+/-- The fields outside the equations that hold expressions. -/
+private def otherFields : List String :=
+  ["variables", "parameters", "guesses", "continuous_events", "discrete_events"]
+
+/-- Project the expressions below one of `otherFields`: the values of `guesses`, and
+elsewhere the value of each field that holds an expression. A registered handler is
+outside the document. -/
+private partial def projectOther (scope : Scope) (mode : Projection) (path : List String)
+    (tree : Json) : Expansion TreeView := do
+  let expression (path : List String) (tree : Json) : Expansion TreeView := do
+    let view ← lowerRoot scope mode tree []
+    return { view with targets := view.targets.map fun (below, target) => (path ++ below, target) }
+  match tree with
+  | .arr items =>
+    let views ← items.zipIdx.mapM fun (item, i) => projectOther scope mode (path ++ [toString i]) item
+    return ⟨.arr (views.map (·.tree)), views.flatMap (·.targets)⟩
+  | .obj entries =>
+    let views ← entries.mapM fun (key, value) => do
+      let here := path ++ [key]
+      if path == ["variables"] || path == ["parameters"] then
+        return (key, ← projectOther scope mode here value)
+      if path == ["guesses"] || ["lhs", "rhs", "expression", "when", "unit_conversion"].contains key then
+        return (key, ← expression here value)
+      if key == "conditions" then
+        let .arr conditions := value | return (key, ⟨value, []⟩)
+        let views ← conditions.zipIdx.mapM fun (condition, i) => expression (here ++ [toString i]) condition
+        return (key, ⟨.arr (views.map (·.tree)), views.flatMap (·.targets)⟩)
+      if key == "handler" then return (key, ⟨value, []⟩)
+      return (key, ← projectOther scope mode here value)
+    return ⟨.obj (views.map fun (key, view) => (key, view.tree)), views.flatMap (·.2.targets)⟩
+  | leaf => return ⟨leaf, []⟩
+
 private def declarations (component : Json) : Values :=
   ["variables", "species", "parameters"].flatMap fun key => fields ((field component key).getD .null)
 
+/-- The declared shapes of a component's names, that of `_var` included (esm-spec §6.4,
+"Axes of `_var`"). -/
 private def shapes (component : Json) : ShapeEnv :=
-  (declarations component).filterMap fun (name, declaration) =>
+  let placeholder := (field component "placeholder").map ("_var", ·)
+  (declarations component ++ placeholder.toList).filterMap fun (name, declaration) =>
     ((field declaration "shape").bind strings).map fun dims => (name, dims)
 
 private abbrev InstanceNames := Std.HashMap InstanceKey String
@@ -948,7 +963,7 @@ private def projectScope (document component : Json) (authored : Option Json)
   let scope ← Scope.withRules {
     rules := [], arities := {}, shapes := shapes component
     declared := (declarations component).map Prod.fst
-    independent := (Doc.docIndependentVariable document).getD "t"
+    independent := (Doc.independentVariable? document).getD "t"
     enums := (field document "enums").getD .null } rules
   LibraryEnums.checkBlock (".".intercalate path) scope.enums
   validateRegistry scope
@@ -958,10 +973,14 @@ private def projectScope (document component : Json) (authored : Option Json)
     let roots ← (collections.filter fun (key, _) => (field component key).isSome).mapM
       fun (collection, expressions) => projectItems { scope with rewriteMatches := !isMounted authored }
         component mode collection expressions
+    let others ← (if mode == .roots then [] else otherFields.filter (fun key => (field component key).isSome)).mapM
+      fun key => do
+        let scope := { scope with rewriteMatches := !isMounted authored }
+        return (key, ← projectOther scope mode [key] ((field component key).getD .null))
     let transforms ← incoming.mapM fun transform =>
       let libraryPayload := deferred.contains transform.index
       lowerRoot { scope with rewriteMatches := !libraryPayload, libraryPayload } mode transform.body
-    return (roots, transforms)
+    return (roots ++ others, transforms)
   let ((roots, transforms), state) ← action.run {}
   checkDefinitionBodies scope state
   let tree := Json.obj ((roots.map fun (key, view) => (key, view.tree)) ++
@@ -981,11 +1000,14 @@ private def applyScopeProjection (mode : Projection) (component projection : Jso
 
 private partial def projectTree (document component : Json) (authored : Option Json)
     (path : CouplingRewrite.ScopePath) (reaction : Bool) (mode : Projection) (inherited : Values)
-    (transforms : List CouplingRewrite.Transform) (deferred : Std.HashSet Nat)
+    (placeholder : Option Json) (transforms : List CouplingRewrite.Transform) (deferred : Std.HashSet Nat)
     (keepDefinitions : Bool) : Except Failure ScopeProjection := do
   let own := operatorEntries component
   let visible := SubsystemMounts.withSurrounding own inherited
   let withScope := Imports.set component "operators" (.obj visible)
+  -- A subsystem that declares no shape for `_var` has that of the model around it.
+  let placeholder := (field component "placeholder").orElse fun _ => placeholder
+  let withScope := placeholder.elim withScope (Imports.set withScope "placeholder")
   let lowered ← projectScope document withScope authored path reaction mode
     (transforms.filter (fun transform => transform.target == path)) deferred keepDefinitions
   let component := applyScopeProjection mode component lowered.component
@@ -996,12 +1018,13 @@ private partial def projectTree (document component : Json) (authored : Option J
     -- The mount loader already lowered a referenced leaf in its own scope
     -- plus its edge injections. Only inline children still see this scope.
     let inherited := if isMounted raw then [] else SubsystemMounts.seenFromSubsystem visible
-    let lower ← projectTree document child raw (path ++ [name]) reaction mode inherited transforms deferred keepDefinitions
+    let lower ← projectTree document child raw (path ++ [name]) reaction mode inherited placeholder transforms deferred keepDefinitions
     return (name, lower)
   let component := Imports.set component "subsystems" (.obj (children.map fun (name, lower) => (name, lower.component)))
   return ⟨component, lowered.transforms ++ children.flatMap (·.2.transforms)⟩
 
-private partial def sortEmitted : Json → Json
+/-- Object keys sorted, except the entries of an `operators` block (§9.6.4 rule 5). -/
+partial def sortEmitted : Json → Json
   | .arr values => .arr (values.map sortEmitted)
   | .obj entries => .obj (Source.sortKeys (entries.map fun (key, value) =>
       (key, if key == "operators" then .obj ((fields value).map fun (name, entry) => (name, sortJson entry))
@@ -1016,13 +1039,10 @@ private partial def carriesOperators (component : Json) : Bool :=
 at or above that format's floor. -/
 private def stampRegistryVersion (document : Json) : Json :=
   if !(CouplingRewrite.components document).any (carriesOperators ∘ Prod.snd) then document
-  else
-    let atLeast240 := match (field document "esm" >>= Imports.string?).map (·.splitOn ".") with
-      | some (major :: minor :: _) => match major.toNat?, minor.toNat? with
-        | some a, some b => a > 2 || (a == 2 && b ≥ 4)
-        | _, _ => false
-      | _ => false
-    if atLeast240 then document else Imports.set document "esm" (.str "2.4.0")
+  else match Esm.Document.Version.declared document with
+    | some version => if version.1 > 2 || (version.1 == 2 && version.2 ≥ 4) then document
+      else Imports.set document "esm" (.str "2.4.0")
+    | none => Imports.set document "esm" (.str "2.4.0")
 
 private def projectDocument (document authored : Json) (mode : Projection)
     (transforms : List CouplingRewrite.Transform) (deferred : Std.HashSet Nat := {})
@@ -1034,11 +1054,11 @@ private def projectDocument (document authored : Json) (mode : Projection)
     if let some block := field document collection then
       let children ← (fields block).mapM fun (name, component) => do
         let raw := field authored collection >>= (field · name)
-        let lower ← projectTree document component raw [name] (collection == "reaction_systems") mode [] transforms deferred keepDefinitions
+        let lower ← projectTree document component raw [name] (collection == "reaction_systems") mode [] none transforms deferred keepDefinitions
         return (name, lower)
       result := Imports.set result collection (.obj (children.map fun (name, lower) => (name, lower.component)))
       rewritten := rewritten ++ children.flatMap (·.2.transforms)
-  let normalized := Doc.spellRules false (CouplingRewrite.replaceBodies result rewritten)
+  let normalized := Doc.loadSpelling (CouplingRewrite.replaceBodies result rewritten)
   return ((if mode == .emitted then stampRegistryVersion normalized else normalized), rewritten)
 
 private def documentProjection (document authored : Json) (mode : Projection)
@@ -1072,15 +1092,75 @@ private def project (document authored : Json) (componentName : String) (mode : 
 def loadSource (file : System.FilePath) : IO (Except Failure Json) := do
   let input ← IO.FS.readFile file
   return (OrderedJson.parse input).mapError (fun error => ⟨"invalid_document", error⟩) |>.map
-    (fun raw => Doc.spellRules false raw (omitFaqDefaults := false))
+    Doc.loadSpelling
 
 def resolveSource (file : System.FilePath) (authored : Json) (keepMountedDefinitions : Bool := false) :
     IO (Except Failure Json) :=
   SubsystemMounts.resolve file authored (some (lowerMounted keepMountedDefinitions))
 
+/-- Rewrite the deprecated `initialization_equations` (§11.4.4). -/
+private def migrate (document : Json) : Except Failure Json :=
+  (Esm.Document.Source.InitMigration.migrate document).mapError fun message =>
+    match message.splitOn ": " with
+    | code :: detail => ⟨code, ": ".intercalate detail⟩
+    | [] => ⟨"invalid_document", message⟩
+
+/-- The rewrites of a document that loading requires besides those of its definitions:
+enum nodes become numbers (§9.3), and deprecated initialization equations move (§11.4.4). -/
+def loadRewrites (resolved : Json) : Except Failure Json :=
+  LibraryEnums.lowerDocument resolved >>= migrate
+
 /-- Expand the operators in a resolved document using its authored scopes. -/
 def expandedProjection (document authored : Json) (deferred : Std.HashSet Nat := {}) : Except Failure Json :=
   documentProjection document authored .expanded deferred
+
+private def isGenerated (name : String) : Bool := (name.splitOn ".variant").length > 1
+
+/-- The joined block names definitions by what each scope holds on its own. Three rare
+documents need more, so they are refused: a subsystem that rewrites a definition of the
+component around it differently, one that shadows such a definition and still reaches it,
+and a collision inside a mounted file, which that file's own load names. -/
+private def checkJoin (name : String) (resolved component : Json) (authored : Option Json) :
+    Except Failure Unit := do
+  let scopes := Registry.scopes [] component
+  let collisions := Registry.colliding (scopes.map fun (path, definitions) => ⟨path, definitions⟩) []
+  let reads (path : List String) := fields <| ((CouplingRewrite.findComponent resolved (name :: path)).bind
+    (field · "operators")).getD .null
+  let raw (path : List String) := authored.bind fun authored => path.foldlM CouplingRewrite.findChild authored
+  let unsupported (path : List String) (definition : String) : Failure := .mk "unsupported_construct"
+    s!"{".".intercalate (name :: path)}: naming the definition {definition} of a surrounding scope"
+  for (path, definitions) in scopes.drop 1 do
+    for (definition, _) in definitions do
+      if isMounted (raw path) then
+        if collisions.contains definition && isMounted (raw path.dropLast) && path.length > 1 then
+          throw (unsupported path definition)
+      else if ((reads path).lookup definition).isNone then
+        let around := (List.range path.length).any fun depth => ((reads (path.take depth)).lookup definition).isSome
+        if collisions.contains definition || (!around && !isGenerated definition) then
+          throw (unsupported path definition)
+
+/-- The document with its references and the definitions they need, each component's in
+one block (§9.6.4 rule 5). -/
+def emittedProjection (document authored : Json) : Except Failure Json := do
+  let mut result ← documentProjection document authored .emitted
+  let mut renames := []
+  for collection in ["models", "reaction_systems"] do
+    let some block := field result collection | continue
+    let mut joined := []
+    for (name, component) in fields block do
+      let raw := field authored collection >>= (field · name)
+      checkJoin name document component raw
+      let source := (CouplingRewrite.findComponent document [name]).getD .null
+      let rules := (operatorEntries source).filterMap fun (key, definition) =>
+        if (field definition "match").isSome then some key else none
+      let (component, scopes) := Registry.withSubsystems name component (authoredOperatorNames raw component) rules
+      joined := joined ++ [(name, component)]
+      renames := renames ++ scopes.map fun (path, renames) => (name :: path, renames)
+    result := Imports.set result collection (.obj joined)
+  let transforms ← CouplingRewrite.readTransforms result
+  return sortEmitted <| CouplingRewrite.replaceBodies result <| transforms.map fun transform =>
+    (transform.index, Registry.mapReferences
+      (Imports.renamed ((renames.lookup transform.target).getD [])) transform.body)
 
 /-- The expanded view with `applicationField` on each expansion. -/
 def appliedProjection (document authored : Json) (deferred : Std.HashSet Nat := {}) : Except Failure Json :=

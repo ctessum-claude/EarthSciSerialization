@@ -16,7 +16,7 @@ expansion already matches every state of `A`, and is dropped.
 `plan` decides, for each dependent variable `B`'s equations name (after
 placeholder expansion), which equation of `A` it merges into: a direct
 match, then a translation, then the bare-name fallback. The flatten adapter
-(`Adapter/Flatten.lean`) executes the plan on JSON equations. -/
+(`Esm/Flattening/OperatorCompose.lean`) executes the plan on JSON equations. -/
 
 namespace Esm.Coupling.Compose
 

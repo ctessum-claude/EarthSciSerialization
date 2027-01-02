@@ -1,4 +1,5 @@
 import Esm.Document.Source.Keys
+import Esm.Document.Version
 
 /-!
 # The `initialization_equations` migration of the canonical form (esm-spec §11.4.4)
@@ -156,15 +157,8 @@ def paramTarget (model : Json) (bare : Bool) (eq : Json) : Option String :=
     | _, _ => none
   | _ => none
 
-/-- Whether the document declares an esm version below 2.5.0 (its `esm` string's first two
-dot-separated parts read as natural numbers; any other `esm` is not below). -/
-def below250 (doc : Json) : Bool :=
-  match field "esm" doc with
-  | some (.str v) =>
-    match (v.splitOn ".").map String.toNat? with
-    | some a :: some b :: _ => a < 2 || (a == 2 && b < 5)
-    | _ => false
-  | _ => false
+/-- Whether the document declares an esm version below 2.5.0. -/
+def below250 (doc : Json) : Bool := Version.isBefore 2 5 doc
 
 /-- Whether a model, or an inline subsystem of it at any depth, has something to migrate:
 the field, or (`legacy`: the document is below esm 2.5.0) an `ic(k)` equation of a

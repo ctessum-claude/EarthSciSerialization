@@ -1,5 +1,6 @@
 import Lean.Data.Json
 import Adapter.Decimal
+import Esm.Document.Render
 import Esm.Document.Source.TypstDoc
 import Esm.Document.Source.InitMigration
 
@@ -28,6 +29,8 @@ namespace Adapter.Doc
 
 open Esm.Document Esm.F64.Decimal
 
+export Esm.Document (toJNum? render independentVariable?)
+
 /-! ### Numbers
 
 A JSON number token is read as a reader in any binding reads it: an integer token in `Int64`
@@ -36,23 +39,6 @@ that double is written in the form of CONFORMANCE §5.5.3.1: an integer when it 
 and in `Int64`, else its shortest round-trip decimal digits. All arithmetic is exact, on
 natural-number fractions (`Float.ofScientific` truncates before it rounds, so it is not
 correctly rounded). Unproved adapter code, pinned by the golden files. -/
-
-/-- The canonical number a JSON number token `m × 10^-e` is, if finite. -/
-def toJNum? (m : Int) (e : Nat) : Option JNum :=
-  if m = 0 then some (.int 0)
-  else if e = 0 ∧ -(2 ^ 63 : Int) ≤ m ∧ m < 2 ^ 63 then some (.int m)
-  else
-    let neg := decide (m < 0)
-    match toBinary64 m.natAbs (10 ^ e) with
-    | none => none
-    | some (bm, bk) => some <|
-      let z : Int := (if neg then -1 else 1) * (bm * 2 ^ bk.toNat : Nat)
-      if 0 ≤ bk ∧ -(2 ^ 63 : Int) ≤ z ∧ z < 2 ^ 63 then .int z
-      else if bk < 0 ∧ bm % 2 ^ (-bk).toNat = 0 then
-        .int ((if neg then -1 else 1) * (bm / 2 ^ (-bk).toNat : Nat))
-      else
-        let (ds, e10) := shortest bm bk
-        .dec neg ds e10
 
 instance : Inhabited Json := ⟨.null⟩
 
@@ -72,19 +58,6 @@ partial def conv (strictNumbers : Bool) : Lean.Json → Except String Json
   | .str s => pure (.str s)
   | .arr a => .arr <$> a.toList.mapM (conv strictNumbers)
   | .obj o => .obj <$> o.toList.mapM (fun (k, v) => do return (k, ← conv strictNumbers v))
-
-/-- Compact canonical JSON text. -/
-partial def render : Json → String
-  | .null => "null"
-  | .bool true => "true"
-  | .bool false => "false"
-  | .num n => String.ofList (Number.print n)
-  | .str s => String.ofList (Strings.quote false s)
-  -- never reached: a document read back holds no math leaf (`Json.WF`)
-  | .math s => String.ofList (Strings.quote false s)
-  | .arr xs => "[" ++ ",".intercalate (xs.map render) ++ "]"
-  | .obj kvs => "{" ++ ",".intercalate (kvs.map fun (k, v) =>
-      String.ofList (Strings.quote false k) ++ ":" ++ render v) ++ "}"
 
 /-- Object properties whose value is a name-keyed map (esm-schema.json): its keys are
 names, never fields, so a variable named `units` is not a units string. The list every
@@ -144,18 +117,6 @@ def ivAsTime (iv : Option String) (ps : List String) (kvs : List (String × Json
     else kvs
   | _, _, _ => kvs
 
-/-- The document's renamed independent variable: `domain.independent_variable` when it is a
-string other than `"t"`. -/
-def docIndependentVariable : Json → Option String
-  | .obj kvs =>
-    match Math.look "domain" kvs with
-    | some (.obj dkvs) =>
-      match Math.look "independent_variable" dkvs with
-      | some (.str v) => if v = "t" then none else some v
-      | _ => none
-    | _ => none
-  | _ => none
-
 /-- The deprecated operators and what they are rewritten to, with their arity. -/
 def deprecatedTo : String → Option (String × Nat)
   | "neg" => some ("-", 1)
@@ -186,19 +147,20 @@ inductive Walk where
 `const` dropping its units, `neg` and `pow` rewritten (and a `broadcast` of `neg`), a `faq`
 dropping its default `reduce` and `semiring` (`faqDefaults`), and the
 old names of esm-spec §9.6.12 and §4.2 read as the new ones (`renameKey`, `renameOp`,
-`ivAsTime`). `iv`: the document's renamed independent variable; `ps`: the parameters of the
+`ivAsTime`). Without `canonical`, only the deprecated and old spellings are rewritten, which
+is what loading does. `iv`: the document's renamed independent variable; `ps`: the parameters of the
 enclosing definition. Unproved adapter code, pinned by the
 golden files (`Esm.Document.Notation`). -/
-partial def spellWalk (iv : Option String) (omitFaqDefaults : Bool)
+partial def spellWalk (iv : Option String) (canonical : Bool)
     (w : Walk) (ps : List String) : Json → Json
-  | .arr xs => .arr (xs.map (spellWalk iv omitFaqDefaults .plain ps))
+  | .arr xs => .arr (xs.map (spellWalk iv canonical .plain ps))
   | .obj kvs =>
     match w with
-    | .map => .obj (kvs.map fun (k, v) => (k, spellWalk iv omitFaqDefaults .plain ps v))
+    | .map => .obj (kvs.map fun (k, v) => (k, spellWalk iv canonical .plain ps v))
     | .defs => .obj (kvs.map fun (k, v) =>
         (k, match v with
-          | .obj ekvs => spellWalk iv omitFaqDefaults .defn (paramsOf ekvs) v
-          | _ => spellWalk iv omitFaqDefaults .plain ps v))
+          | .obj ekvs => spellWalk iv canonical .defn (paramsOf ekvs) v
+          | _ => spellWalk iv canonical .plain ps v))
     | _ =>
       let kvs' := Source.sortKeys (kvs.map fun (k, v) =>
         let k := renameKey k
@@ -206,16 +168,16 @@ partial def spellWalk (iv : Option String) (omitFaqDefaults : Bool)
         | "units", .str u =>
           match w with
           | .defn => (k, v)
-          | _ => (k, .str (Esm.Units.canon u))
+          | _ => (k, if canonical then .str (Esm.Units.canon u) else v)
         | "units", _ =>
           match w with
-          | .defn => (k, spellWalk iv omitFaqDefaults .plain ps v)
+          | .defn => (k, spellWalk iv canonical .plain ps v)
           | _ => (k, v)
-        | "default_units", .str u => (k, .str (Esm.Units.canon u))
+        | "default_units", .str u => (k, if canonical then .str (Esm.Units.canon u) else v)
         | _, _ =>
           if freeKeys.contains k then (k, v)
-          else if defsKeys.contains k then (k, spellWalk iv omitFaqDefaults .defs ps v)
-          else (k, spellWalk iv omitFaqDefaults (if mapKeys.contains k then .map else .plain) ps v))
+          else if defsKeys.contains k then (k, spellWalk iv canonical .defs ps v)
+          else (k, spellWalk iv canonical (if mapKeys.contains k then .map else .plain) ps v))
       let kvs' := match Math.look "op" kvs' with
         | some (.str o) =>
           let o' := renameOp iv ps o kvs'
@@ -224,6 +186,7 @@ partial def spellWalk (iv : Option String) (omitFaqDefaults : Bool)
         | _ => kvs'
       match Math.look "op" kvs', Math.look "args" kvs' with
       | some (.str "const"), _ =>
+        if !canonical then .obj kvs' else
         -- A const in the dimensionless unit drops it: one with a number value becomes
         -- that bare literal, whatever else it carries (`id`, `shape`, `attrs`, no
         -- `args`); any other keeps its other fields. The rule every binding's
@@ -232,7 +195,7 @@ partial def spellWalk (iv : Option String) (omitFaqDefaults : Bool)
         | some (.str "1"), some (.num n) => .num n
         | some (.str "1"), _ => .obj (kvs'.filter (fun kv => kv.1 != "units"))
         | _, _ => .obj kvs'
-      | some (.str "faq"), _ => .obj (if omitFaqDefaults then faqDefaults kvs' else kvs')
+      | some (.str "faq"), _ => .obj (if canonical then faqDefaults kvs' else kvs')
       | some (.str o), some (.arr as) =>
         match deprecatedTo o with
         | some (o', n) =>
@@ -249,10 +212,14 @@ partial def spellWalk (iv : Option String) (omitFaqDefaults : Bool)
       | _, _ => .obj kvs'
   | j => j
 
-/-- The spelling rules from the root. Set `isMap` for a name-keyed map.
-Rewriting keeps authored FAQ fields as structural match constraints. -/
-def spellRules (isMap : Bool) (j : Json) (omitFaqDefaults : Bool := true) : Json :=
-  spellWalk (docIndependentVariable j) omitFaqDefaults (if isMap then .map else .plain) [] j
+/-- The spelling rules from the root. Set `isMap` for a name-keyed map. -/
+def spellRules (isMap : Bool) (j : Json) : Json :=
+  spellWalk (independentVariable? j) true (if isMap then .map else .plain) [] j
+
+/-- A document as loading spells it: the deprecated and old spellings rewritten (esm-spec
+§4.2, §9.6.12), and every other field as the author wrote it. -/
+def loadSpelling (document : Json) : Json :=
+  spellWalk (independentVariable? document) false .plain [] document
 
 /-- A number token with an exponent, respelled so `Lean.Json.parse` still sees a decimal.
 `Lean.Json.parse` folds a positive exponent into the mantissa, so `1.999999999999999e16`

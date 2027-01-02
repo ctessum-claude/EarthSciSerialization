@@ -8,7 +8,7 @@ region an equation writes"), and compare two left-hand sides cell by cell
 (esm-libraries-spec §4.7.1). `Esm/Flatten/Regions.lean` decides the cover, and
 `Esm/Coupling/Cells.lean` whether two loops visit the same indices. -/
 
-namespace Adapter.Flatten.Regions
+namespace Esm.Flattening.Cells
 
 open Esm.Document (Json)
 open Esm.Flatten.Regions (Interval Axis Subscript Target Region Box stepped)
@@ -84,6 +84,52 @@ def region (indexSets : Entries) (lhs : Json) : Region :=
 /-- The declared index space, when every index set has a known size. -/
 def space? (indexSets : Entries) (shape : List String) : Option Box :=
   if shape.isEmpty then none else shape.mapM (axis? indexSets)
+
+/-- The number of elements along each axis of an array written out in place. -/
+partial def literalExtents : Json → List Nat
+  | .arr items => items.length :: (items.head?.map literalExtents).getD []
+  | _ => []
+
+/-- The cells an explicit initial condition `ic(x) ~ rhs` sets (esm-spec §11.4.3): those
+a `faq`'s ranges name, those an array written out in place has, and all of them
+for any other value. -/
+def initialRegion (indexSets : Entries) (rhs : Json) : Region :=
+  let fromStart (sizes : List Nat) : Region := .grid (sizes.map fun size => { start := 1, stop := size })
+  match get rhs "op" >>= string? with
+  | some "faq" => match get rhs "output_idx" with
+    | some (.arr (output@(_ :: _))) =>
+      let symbols := output.filterMap string?
+      let ranges := (entries rhs "ranges").filter (symbols.contains ·.1)
+      region indexSets (.obj [("op", .str "faq"), ("args", .arr []), ("output_idx", .arr output),
+        ("ranges", .obj ranges), ("expr", .obj [("op", .str "index"), ("args", .arr (.str "" :: output))])])
+    | _ => .whole
+  | some "const" => match get rhs "value" with
+    | some value@(.arr _) => fromStart (literalExtents value)
+    | _ => .whole
+  | some "makearray" => match (get rhs "regions").bind extents with
+    | some sizes => .grid (sizes.map fun size => { start := 1, stop := size })
+    | none => .unanalysable
+  | _ => .whole
+where
+  extents : Json → Option (List Int)
+    | .arr regions => do
+      let ends ← regions.mapM fun region => do
+        let .arr bounds := region | none
+        bounds.mapM fun bound => match bound with
+          | .arr [_, stop] => integer? stop
+          | _ => none
+      let first :: more := ends | none
+      return more.foldl (List.zipWith max) first
+    | _ => none
+
+/-- Whether two initial conditions set a cell in common, or none when that cannot
+be read off. -/
+def initialClash (a b : Region) : Option Bool :=
+  match a, b with
+  | .grid a, .grid b => some (a.meets b)
+  | .whole, .grid grid | .grid grid, .whole => some (!grid.isEmpty)
+  | .whole, .whole => some true
+  | _, _ => none
 
 /-! ### Two left-hand sides over the same cells (esm-libraries-spec §4.7.1 step 3) -/
 
@@ -210,4 +256,4 @@ def sameCells (indexSets : Entries) (shape : List String)
           sameRange indexSets (axisOf symbol) ours (renamedRange paired theirs)
     | _, _ => false
 
-end Adapter.Flatten.Regions
+end Esm.Flattening.Cells

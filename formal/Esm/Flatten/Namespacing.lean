@@ -10,7 +10,7 @@ A document's components form a tree (`Tree`): the top-level `models` and
 depth. Flattening lists every component with its path (`components`), names
 every declaration by its dotted path (`qualifiedNames`) and rewrites each
 reference and join name of a component's equations and declarations into a flat
-name (`qualifyRef`, `qualifyKey`). The flatten adapter (`Adapter/Flatten.lean`)
+name (`qualifyRef`, `qualifyKey`). The flattener (`Esm/Flattening/System.lean`)
 reads the document into a `Tree` and uses these functions for its name list and
 its name resolution, with flat names and component paths indexed in hash sets.
 
