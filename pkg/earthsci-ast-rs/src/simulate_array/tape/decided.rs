@@ -124,6 +124,8 @@ pub(super) struct BuildTime(Vec<Option<Known>>);
 impl BuildTime {
     /// To be taken before fusion, which drops instructions it absorbs.
     pub(super) fn of(prog: &TapeProgram) -> BuildTime {
+        #[cfg(test)]
+        forced::ANALYZED.set(true);
         let mut known: Vec<Option<Known>> = vec![None; prog.tables.slots.len()];
         let consts = prog.section_range(Cadence::Const);
         let tables = prog.slot_tables();
@@ -436,24 +438,60 @@ impl Renamed {
 /// The value input `inp` has at each of the elements `at` of `run`, if it is
 /// one.
 fn along(v: &Known, inp: &FusedInput, run: &FusedRun, at: Range<usize>) -> Option<f64> {
-    let value = |k: usize| -> Option<f64> {
-        let flat = run.out_off as usize + k;
-        if let Some(g) = &inp.gather {
-            return match g.src_offset(flat) {
-                Some(o) => v.at(o as usize),
-                None => Some(0.0),
-            };
-        }
-        match inp.shifted_ix.map(|s| run.in_off[s as usize]) {
-            None => v.at(flat),
+    fn constant(mut values: impl Iterator<Item = Option<f64>>) -> Option<f64> {
+        let first = values.next()??;
+        values
+            .all(|v| v.is_some_and(|x| x.to_bits() == first.to_bits()))
+            .then_some(first)
+    }
+    let start = run.out_off as usize;
+    if let Some(g) = &inp.gather {
+        let offsets = g.src_offsets(start + at.start..start + at.end);
+        return constant(offsets.map(|o| o.map_or(Some(0.0), |o| v.at(o as usize))));
+    }
+    constant(
+        at.map(|k| match inp.shifted_ix.map(|s| run.in_off[s as usize]) {
+            None => v.at(start + k),
             Some(GHOST_OFF) => Some(0.0),
             Some(o) => v.at((o + k as i64 * inp.elem_stride) as usize),
-        }
+        }),
+    )
+}
+
+#[test]
+fn decided_fragmented_constant_row() {
+    use smallvec::smallvec;
+    // A search from the beginning per element would visit over 30 billion segments.
+    let n = 1 << 18;
+    let v = Known {
+        shape: smallvec![n],
+        held: smallvec![n],
+        values: vec![1.0; n],
     };
-    let first = value(at.start)?;
-    at.skip(1)
-        .all(|k| value(k).is_some_and(|x| x.to_bits() == first.to_bits()))
-        .then_some(first)
+    let inp = FusedInput {
+        src: SrcRef::Slot(0),
+        src_shape: v.shape.clone(),
+        shifted_ix: None,
+        elem_stride: 1,
+        load_reg: 0,
+        index: None,
+        gather: Some(Box::new(ChunkGather {
+            shape: v.shape.clone(),
+            strides: smallvec![1],
+            segs: smallvec![(0..n).map(|i| (i, 1, n - 1 - i)).collect()],
+            base: 0,
+            whole: false,
+            offsets: None,
+            repeat: 0,
+            invariant: false,
+        })),
+    };
+    let run = FusedRun {
+        out_off: 0,
+        len: n as u32,
+        in_off: smallvec![],
+    };
+    assert_eq!(along(&v, &inp, &run, 0..n), Some(1.0));
 }
 
 /// The value of a micro-op over one value per operand.
@@ -636,6 +674,7 @@ fn work(ops: usize, len: u32) -> usize {
 pub(super) mod forced {
     use std::cell::Cell;
     thread_local! {
+        pub(in super::super) static ANALYZED: Cell<bool> = const { Cell::new(false) };
         static LISTS: Cell<Option<bool>> = const { Cell::new(None) };
         static ASKED: Cell<usize> = const { Cell::new(0) };
     }

@@ -116,32 +116,10 @@ pub(super) struct Piece {
 /// The positions the box elements `at` read through `plan`, or `None` when
 /// one of them lies outside its source.
 fn positions(plan: &ChunkGather, at: std::ops::Range<usize>) -> Option<Positions> {
-    // Seek once per axis at the start of a piece, then walk the sorted
-    // segments forward until the coordinate wraps to the next row.
-    let mut cursor = SmallVec::<[usize; 4]>::from_elem(0, plan.shape.len());
-    let start = at.start;
-    at.map(|flat| {
-        let (mut rest, mut off) = (flat, 0i64);
-        for a in (0..plan.shape.len()).rev() {
-            let i = rest % plan.shape[a];
-            rest /= plan.shape[a];
-            let segs = &plan.segs[a];
-            let k = &mut cursor[a];
-            if i == 0 {
-                *k = 0;
-            } else if flat == start {
-                *k = segs.partition_point(|&(o, l, _)| o + l <= i);
-            }
-            while segs.get(*k).is_some_and(|&(o, l, _)| o + l <= i) {
-                *k += 1;
-            }
-            let &(o, _, src) = segs.get(*k)?;
-            off += plan.strides[a] * (src + i.checked_sub(o)?) as i64;
-        }
-        u32::try_from(off + plan.base).ok()
-    })
-    .collect::<Option<Vec<u32>>>()
-    .map(Positions::of)
+    plan.src_offsets(at)
+        .map(|off| u32::try_from(off?).ok())
+        .collect::<Option<Vec<u32>>>()
+        .map(Positions::of)
 }
 
 /// The largest box that runs here whatever the length of its runs.
@@ -866,6 +844,9 @@ unsafe fn run_short(
         scratch.padded.resize(code.inputs.len() * SHORT, 0.0);
     }
     for (i, how) in code.inputs.iter().enumerate() {
+        if !list.loads(fs, i) {
+            continue;
+        }
         let shifted = |s: u16| match run.in_off[s as usize] {
             GHOST_OFF => None,
             o => Some(unsafe { run.bases[i].offset(o as isize) }),
@@ -915,7 +896,7 @@ unsafe fn run_short(
     let ops = &code.ops[list.ops.clone()];
     let straight = |ops: &[ShortOp]| {
         for op in ops {
-            // SAFETY: every entry of the table holds the run's blocks, and the
+            // SAFETY: every referenced entry holds the run's blocks, and the
             // destination is a register no operand names, or an output.
             unsafe {
                 let dst = match op.direct {
@@ -991,4 +972,44 @@ fn periodic_positions_across_pieces_and_rows() {
     plan.segs[1].remove(250);
     assert!(positions(&plan, 499..503).is_none());
     assert!(positions(&plan, 502..512).is_some());
+}
+
+#[test]
+fn decided_partial_piece_leaves_unused_inputs_alone() {
+    use super::super::{
+        decided_tests::doc,
+        test_support::{compile, superop_cfg},
+    };
+    let (prog, _) = compile(doc(131)).build_tape_opts(&Default::default(), Some(superop_cfg()));
+    let prog = prog.unwrap();
+    let fs = prog.fused.iter().find(|fs| fs.by_row.is_some()).unwrap();
+    let code = ShortCode::of(fs).unwrap();
+    let mut scratch = ShortScratch::default();
+    let mut regs = vec![0.0; code.n_regs * SHORT];
+    scratch.start(&code, &vec![0.0; fs.scalars.len()], regs.as_mut_ptr());
+    let data = vec![1.0; fs.n_elems()];
+    let bases = vec![data.as_ptr(); fs.inputs.len()];
+    let offsets = vec![0; fs.inputs.len()];
+    let run = Run {
+        in_off: &offsets,
+        at: 0,
+        done: 0,
+        len: 3,
+        bases: &bases,
+        outs: &[],
+    };
+    let mut checked = 0;
+    for list in &code.lists {
+        scratch.padded.resize(fs.inputs.len() * SHORT, 0.0);
+        scratch.padded.fill(0.0);
+        // All inputs have three elements available at offset zero.
+        unsafe { run_short(fs, &code, list, &mut scratch, regs.as_mut_ptr(), &run) };
+        for (i, how) in code.inputs.iter().enumerate() {
+            if !list.loads(fs, i) && matches!(how, InputAt::Aligned | InputAt::Shifted(_)) {
+                assert_eq!(scratch.padded[i * SHORT], 0.0);
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 0);
 }

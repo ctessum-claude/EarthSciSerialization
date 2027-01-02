@@ -1937,6 +1937,41 @@ impl ChunkGather {
         Some(off + self.base)
     }
 
+    /// Consecutive source offsets, with gaps represented by `None`.
+    pub(crate) fn src_offsets(
+        &self,
+        at: std::ops::Range<usize>,
+    ) -> impl Iterator<Item = Option<i64>> {
+        // Seek once per axis at the start of a piece, then walk the sorted
+        // segments forward until the coordinate wraps to the next row.
+        let mut cursor = SmallVec::<[usize; 4]>::from_elem(0, self.shape.len());
+        let start = at.start;
+        at.map(move |flat| {
+            let (mut rest, mut off) = (flat, 0i64);
+            let mut ghost = false;
+            for a in (0..self.shape.len()).rev() {
+                let i = rest % self.shape[a];
+                rest /= self.shape[a];
+                let segs = &self.segs[a];
+                let k = &mut cursor[a];
+                if i == 0 {
+                    *k = 0;
+                } else if flat == start {
+                    *k = segs.partition_point(|&(o, l, _)| o + l <= i);
+                }
+                while segs.get(*k).is_some_and(|&(o, l, _)| o + l <= i) {
+                    *k += 1;
+                }
+                match segs.get(*k) {
+                    Some(&(o, _, src)) if o <= i => off += self.strides[a] * (src + (i - o)) as i64,
+                    // Keep advancing the other axes even in a gap.
+                    _ => ghost = true,
+                }
+            }
+            (!ghost).then_some(off + self.base)
+        })
+    }
+
     /// Write output positions `at .. at + c` into `dst[0 .. c]`, one row of
     /// the innermost axis at a time: the leading axes' source offset is
     /// carried from row to row like an odometer, and each row is its
