@@ -336,7 +336,7 @@ impl Definition {
 
     /// The body of the instance whose literal params are bound to `literals`:
     /// each literal param, where it sits in a scalar field (`wrt`, `dim`,
-    /// `var`, `reduce`, `semiring`, `fn`), a `ranges` `from` / `of`, or an
+    /// `var`, `reduce`, `semiring`, `fn`), an `output_idx` entry, a `ranges` `from` / `of`, or an
     /// `enum` argument, replaced by its literal; every other position (operand
     /// reads above all) untouched. This is the per-instance specialization of
     /// esm-spec §9.6.4 rule 3, made once per instance; no binding of an
@@ -475,6 +475,9 @@ fn body_facts(e: &Expr, params: &HashSet<&str>, scope: &BodyScope, f: &mut BodyF
     .flatten()
     {
         literal(s);
+    }
+    for output in node.output_idx.iter().flatten() {
+        literal(output);
     }
     if let Some(ranges) = &node.ranges
         && let Ok(Value::Object(m)) = serde_json::to_value(ranges)
@@ -799,6 +802,12 @@ fn specialize(e: &Expr, lits: &InstanceLiterals) -> Expr {
     ] {
         if let Some(v) = f.as_ref().and_then(lit) {
             *f = Some(v);
+        }
+    }
+    // Output names are substitution sites, while range keys stay literal.
+    for output in out.output_idx.iter_mut().flatten() {
+        if let Some(name) = lit(output) {
+            *output = name;
         }
     }
     if let Some(ranges) = out.ranges.as_mut() {

@@ -1480,6 +1480,8 @@ mod tests {
             "../../../tests/valid/faq/nested_literal_output.esm"
         ))
         .unwrap();
+        let errors = crate::validate(&file).structural_errors;
+        assert!(errors.is_empty(), "{errors:?}");
         crate::flatten::flatten(&file).unwrap();
     }
 
