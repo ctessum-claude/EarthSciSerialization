@@ -190,7 +190,16 @@ mod tests {
         let mut free = Vec::new();
         for call in 0..3 {
             for (compiled, scratch, state, want) in &mut runs {
-                let dy = fast_dy(compiled, scratch, state, 0.0, &[]);
+                let dy = if call == 0 {
+                    let (dy, stats) = super::super::measure_frames(|| {
+                        fast_dy(compiled, scratch, state, 0.0, &[])
+                    });
+                    assert_eq!(stats.live, 100, "{stats:?}");
+                    assert!(stats.peak >= 100, "{stats:?}");
+                    dy
+                } else {
+                    fast_dy(compiled, scratch, state, 0.0, &[])
+                };
                 assert_bits_eq(&dy, want, "a call after another program's");
                 let funcs = &scratch.tape.as_ref().unwrap().exec.scratch.funcs.kept;
                 let held: Vec<_> = funcs

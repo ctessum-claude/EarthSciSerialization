@@ -68,6 +68,18 @@ impl<'a> Slab<'a> {
         slab
     }
 
+    /// A frame's disjoint working window and the batch's shared, read-only
+    /// kept values. Copy both pointers so collecting another frame cannot
+    /// invalidate operand or result pointers saved for an earlier frame.
+    pub(super) fn frame(self, k: usize, len: usize) -> Self {
+        debug_assert!((k + 1) * len <= self.len);
+        Self {
+            ptr: self.ptr.wrapping_add(k * len),
+            len,
+            ..self
+        }
+    }
+
     /// Whether the `n` elements from offset `off` on lie in the slab or in
     /// the kept values.
     fn holds(&self, off: usize, n: usize) -> bool {
@@ -351,4 +363,19 @@ pub(super) fn resolve_src<'a>(src: &SrcRef, env: &Env<'a>, slab: Slab) -> SrcVie
             }
         }
     }
+}
+
+/// Fused kernels and nested calls collect pointers before using any of
+/// them. Under Miri a fresh exclusive borrow per frame breaks the first read.
+#[test]
+fn saved_frame_pointers_survive_collecting_the_batch() {
+    let mut work = [0.0; 2];
+    let mut kept = [7.0];
+    let batch = Slab::new(&mut work, &mut kept, &[], &[]);
+    let saved = [0, 1].map(|k| batch.frame(k, 1).bases());
+    for (k, [out, input]) in saved.into_iter().enumerate() {
+        // SAFETY: each frame writes its own element and only reads kept.
+        unsafe { *out = *input + k as f64 };
+    }
+    assert_eq!(work, [7.0, 8.0]);
 }

@@ -1590,7 +1590,7 @@ pub(super) unsafe fn run_frames(
         }
         #[cfg(test)]
         if let Some(slab) = measured_slab {
-            slab.resize(n * l);
+            slab.resize(exec.slab.len() + exec.kept.len());
         }
     }
     if !*primed {
@@ -1600,6 +1600,10 @@ pub(super) unsafe fn run_frames(
                 (exec.kept, *keep_kept) = super::lent::take(kept, again);
             } else {
                 exec.kept = vec![0.0; kept];
+            }
+            #[cfg(test)]
+            if let Some(slab) = measured_slab {
+                slab.resize(exec.slab.len() + exec.kept.len());
             }
         }
         exec.frame_off = 0;
@@ -1668,20 +1672,14 @@ pub(super) unsafe fn run_frames(
                     scratch,
                     ..
                 } = &mut *exec;
-                let frames = Frames {
-                    slab,
-                    kept,
-                    l,
-                    slot_off,
-                    slots,
-                };
+                let frames = Slab::new(slab, kept, slot_off, slots);
                 unsafe {
                     exec_calls_frames(
                         prog,
                         pc,
                         len,
                         &envs,
-                        frames,
+                        |k| frames.frame(k, l),
                         &mut scratch.funcs,
                         replay_faults,
                         ways,
@@ -1700,26 +1698,13 @@ pub(super) unsafe fn run_frames(
                     simd,
                     ..
                 } = &mut *exec;
-                let kept_len = kept.len();
-                let kept = kept.as_mut_ptr();
+                let frames = Slab::new(slab, kept, slot_off, slots);
                 // The group that defines the result writes it into the
                 // callers' slots.
                 let to = direct
                     .filter(|&(at, _)| at == pc)
                     .map(|(_, o)| (o, &args.targets[..]));
-                let mut slab_of = |k: usize| {
-                    // SAFETY: the frames are disjoint windows of the slab,
-                    // and only read the kept values; the group reads and
-                    // writes them through the handles one frame's operands
-                    // at a time.
-                    let p = unsafe { slab.as_mut_ptr().add(k * l) };
-                    Slab::new(
-                        unsafe { std::slice::from_raw_parts_mut(p, l) },
-                        unsafe { std::slice::from_raw_parts_mut(kept, kept_len) },
-                        slot_off,
-                        slots,
-                    )
-                };
+                let mut slab_of = |k| frames.frame(k, l);
                 // SAFETY: every instruction before it has run in every
                 // frame, and this thread alone runs the frames.
                 unsafe {
@@ -1836,21 +1821,6 @@ impl<'a> FrameEnvs<'a> {
     }
 }
 
-/// The frames of a batched execution's slab, for the calls its body makes.
-struct Frames<'a> {
-    slab: &'a mut Vec<f64>,
-    kept: &'a mut Vec<f64>,
-    l: usize,
-    slot_off: &'a [usize],
-    slots: &'a [SlotDesc],
-}
-
-impl Frames<'_> {
-    fn get(&mut self, k: usize) -> Slab<'_> {
-        frame_slab(self.slab, self.kept, self.l, k, self.slot_off, self.slots)
-    }
-}
-
 /// [`exec_calls`] inside a batched execution: the calls `pc..pc + len` of
 /// function program `prog`, each in every frame of `envs` (frame `k`'s slab
 /// in `frames`), as one execution of their function over `len × frames`
@@ -1859,12 +1829,12 @@ impl Frames<'_> {
 /// # Safety
 /// As for [`run_frames`].
 #[allow(clippy::too_many_arguments)]
-unsafe fn exec_calls_frames(
+unsafe fn exec_calls_frames<'a>(
     prog: &TapeProgram,
     pc: usize,
     len: usize,
     envs: &FrameEnvs,
-    mut frames: Frames,
+    frames: impl Fn(usize) -> Slab<'a>,
     funcs: &mut super::FuncContexts,
     replay_faults: bool,
     ways: usize,
@@ -1879,7 +1849,7 @@ unsafe fn exec_calls_frames(
         let spec = &prog.tables.calls[call_of(ins) as usize];
         let out = out_of(ins);
         for k in 0..envs.n {
-            let slab = frames.get(k);
+            let slab = frames(k);
             let target = slab.slot(out);
             ff.args.push(spec, &envs.get(k), slab, target);
         }
@@ -1905,7 +1875,7 @@ unsafe fn exec_calls_frames(
         for k in 0..n {
             // SAFETY: as in `exec_calls`.
             unsafe {
-                std::ptr::copy_nonoverlapping(ff.result(m * n + k), frames.get(k).slot(out), elems)
+                std::ptr::copy_nonoverlapping(ff.result(m * n + k), frames(k).slot(out), elems)
             };
         }
     }

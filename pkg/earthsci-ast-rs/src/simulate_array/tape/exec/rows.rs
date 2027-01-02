@@ -1350,7 +1350,8 @@ fn frame_bytes(
     } else {
         (0, 0)
     };
-    let slab = func.slab.total_elems.saturating_mul(size_of::<f64>());
+    let kept = func.slab.kept_elems().saturating_mul(size_of::<f64>());
+    let slab = func.slab.recycled_elems.saturating_mul(size_of::<f64>());
     let args = func
         .params_len
         .saturating_mul(size_of::<f64>())
@@ -1358,7 +1359,7 @@ fn frame_bytes(
     // A growing slab can double its capacity. The argument Vecs can also
     // start with room for four entries, even for a one-frame share.
     let mut bytes = CallBytes {
-        per_share: fused_context,
+        per_share: fused_context.saturating_add(kept),
         per_frame: slab
             .saturating_mul(2)
             .saturating_add(args.saturating_mul(4))

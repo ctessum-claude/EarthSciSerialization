@@ -552,6 +552,10 @@ impl FuncFrames {
         self.give_slab();
         let exec = &mut self.ctx.exec;
         lent::give(std::mem::take(&mut exec.kept), self.keep_kept);
+        #[cfg(test)]
+        if let Some(slab) = &mut self.measured_slab {
+            slab.resize(0);
+        }
         exec.invalid_forcing.fill(false);
         self.primed = false;
         for ff in exec.scratch.funcs.lent.iter_mut().flatten() {
@@ -567,7 +571,7 @@ impl FuncFrames {
         lent::give(std::mem::take(&mut self.ctx.exec.slab), self.keep_slab);
         #[cfg(test)]
         if let Some(slab) = &mut self.measured_slab {
-            slab.resize(0);
+            slab.resize(self.ctx.exec.kept.len());
         }
     }
 

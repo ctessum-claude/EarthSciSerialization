@@ -868,6 +868,8 @@ fn nested_wrapper_priming_doc(n: usize) -> (Value, Vec<f64>) {
 /// Build `doc` with the passes `switches` names and evaluate it once,
 /// measuring execution-context slab space and constant copies.
 fn measured_priming_run(doc: Value, switches: &str) -> (Vec<f64>, super::exec::FrameStats, usize) {
+    // A larger loan left by another case would inflate this run's peak.
+    super::exec::lent::clear();
     let mut compiled = compile(doc);
     compiled.passes = switches.parse().unwrap();
     let prog = taped(compiled.build_tape_opts(&HashSet::new(), Some(superop_cfg()))).0;
@@ -909,6 +911,8 @@ fn shared_constant_tables_make_priming_calls_linear() {
             assert_eq!(on.live, 0, "{label} n={n}: {on:?}");
             // Copying: every call's context fills an `n`-entry table.
             assert!(off.const_copied >= n * n, "{label} n={n}: {off:?}");
+            assert!(off.peak >= n, "{label} n={n}: {off:?}");
+            assert_eq!(off.live, 0, "{label} n={n}: {off:?}");
             assert!(on.peak < n, "{label} n={n}: {on:?}");
             peaks.push(on.peak);
         }
@@ -984,10 +988,15 @@ fn oversized_batched_call_scratch_falls_back_to_scalar() {
             json!({"x": prev(), "y": op("+", vec![prev(), json!(1)])}),
         ),
     ] {
-        // Only a frame holding its own copy of the table is oversized: with
-        // the table read where the program holds it, the same rows fit.
-        for shared in [false, true] {
-            let mut compiled = compile(table_sweep_doc(lanes, 2, len, apply(name, args.clone())));
+        // A kept table fits even when copied into the context. A table
+        // computed from the frame's input needs a working copy per lane.
+        for (shared, working) in [(false, false), (true, false), (false, true)] {
+            let mut doc = table_sweep_doc(lanes, 2, len, apply(name, args.clone()));
+            if working {
+                let table = &mut doc["models"]["M"]["operators"]["lookup"]["body"]["args"][0];
+                *table = op("sin", vec![op("+", vec![table.take(), json!("x")])]);
+            }
+            let mut compiled = compile(doc);
             compiled.passes = if shared { "" } else { "shared_constants=off" }
                 .parse()
                 .unwrap();
@@ -1003,7 +1012,7 @@ fn oversized_batched_call_scratch_falls_back_to_scalar() {
             let dy = run_call_sweep(&compiled, &prog, true);
             assert_bits_eq(&dy, &scalar, name);
             let st = take_row_stats();
-            if shared {
+            if !working {
                 assert_eq!(st.refused, 0, "{name}: {st:?}");
                 assert!(st.done > 0, "{name}: {st:?}");
             } else {
