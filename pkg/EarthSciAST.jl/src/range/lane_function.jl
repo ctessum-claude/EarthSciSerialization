@@ -495,8 +495,8 @@ function _lane_statements(L::_Listed, is, name, A::_LaneArrays, fns, listed)
     return st
 end
 
-# A body as a function of its arguments.
-function _lane_body_def(B::_Listed, A::_LaneArrays, fns, listed)
+# A body as a function of its `n` arguments, those it does not read among them.
+function _lane_body_def(B::_Listed, n::Int, A::_LaneArrays, fns, listed)
     params = Dict{Int, Symbol}()
     for (i, e) in enumerate(B.entries)
         e.kind === :arg && (params[e.f::Int] = _lane_local(i))
@@ -506,7 +506,6 @@ function _lane_body_def(B::_Listed, A::_LaneArrays, fns, listed)
     res = Any[name(x) for x in B.outs]
     B.fault === false || push!(res, name(B.fault))
     push!(st, :(return $(length(res) == 1 ? res[1] : Expr(:tuple, res...))))
-    n = maximum(keys(params); init = 0)
     return Expr(
         :function, Expr(:tuple, :W, :l, :arrays, (get(params, k, Symbol(:unread, k)) for k in 1:n)...),
         Expr(:block, st...)
@@ -532,11 +531,15 @@ function _lane_emit(b::_ListBuild, slots::Vector{Int}, top::_Listed, listed::Dic
     bodies = reverse!(_list_bodies(top, listed))    # callees first
     fns = Dict{Int, Any}()
     height = Dict{Int, Int}()
+    passed = Dict{Int, Int}()
+    for L in (top, values(listed)...), i in _list_calls(L)
+        passed[L.entries[i].f[1].id] = length(L.entries[i].a)
+    end
     for body in bodies
         B = listed[body.id]
         h = 1 + maximum((height[B.entries[i].f[1].id] for i in _list_calls(B)); init = 0)
         height[body.id] = h
-        fns[body.id] = only(_cg_subfn_list(Expr[_lane_body_def(B, A, fns, listed)], Int[h]))
+        fns[body.id] = only(_cg_subfn_list(Expr[_lane_body_def(B, passed[body.id], A, fns, listed)], Int[h]))
     end
     # What no lane changes is computed once per call, ahead of the lanes.
     es = top.entries

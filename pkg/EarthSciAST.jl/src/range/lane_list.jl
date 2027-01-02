@@ -116,7 +116,7 @@ mutable struct _ListBuild
 end
 
 # Why a program has no list: it keeps its sections as they are.
-struct _NoLaneList <: Exception
+struct _NoLaneList <: EarthSciASTError
     why::Symbol
     detail::String
 end

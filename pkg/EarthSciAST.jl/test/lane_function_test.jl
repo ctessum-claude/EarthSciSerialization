@@ -241,6 +241,27 @@ _lf_lanes(prob) = lanes(rhs_program(prob), :cells, ["x"]; chunk = 8)
         end
     end
 
+    @testset "an argument the body does not read" begin
+        # `z` is read only where `c` is not positive, which the literal decides.
+        twice(name) = jop("*", _lf_call(name; a = "a"), _lf_call(name; a = jop("*", 2.0, "a")))
+        templates = Dict{String, Any}(
+            "inner" => Dict{String, Any}("params" => Any["a"], "body" => jop("+", jop("sin", "a"), "a")),
+            "outer" => Dict{String, Any}(
+                "params" => Any["a", "c", "z"], "body" => jop("ifelse", jop(">", "c", 0.0), twice("inner"), "z")
+            )
+        )
+        outer(a, z) = _lf_call("outer"; a = a, c = 1.0, z = z)
+        unread = _lf_doc(jop("*", outer(_LF_Z, jop("exp", _LF_Z)), outer(jop("*", 2.0, _LF_Z), _LF_Z)); templates = templates)
+        runs = map([_lf_off(names) for names in sets]) do passes
+            prob = esm_problem(unread, (0.0, 1.0); passes = passes)
+            lp = _lf_lanes(prob)
+            ws = rhs_workspace(lp)
+            @test ws.f!.whole !== nothing
+            [_lf_du(lp, ws, prob.p, z, 0.0, L) for z in _LFP_Z for L in (1, 4, 5)]
+        end
+        @test allequal(runs)
+    end
+
     on = esm_problem(doc, (0.0, 1.0))
     lon = _lf_lanes(on)
     won = rhs_workspace(lon)
