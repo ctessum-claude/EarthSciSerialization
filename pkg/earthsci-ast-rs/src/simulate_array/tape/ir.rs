@@ -102,7 +102,7 @@
 #![allow(dead_code)]
 
 use super::super::{BinCode, UnCode};
-use super::super::{DimI, DimU};
+use super::super::{CallDims, DimI, DimU};
 use smallvec::SmallVec;
 
 /// Index of a value slot (SSA-style: each instruction defines a fresh slot;
@@ -1563,7 +1563,7 @@ pub(crate) enum MRef {
 /// `exec::eval_micro_op` (which the per-element interpreters share; the
 /// chunked executor's monomorphized loops are pinned bit-identical to it by
 /// the A/B tests).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum MicroOp {
     Bin {
         op: BinCode,
@@ -1781,6 +1781,90 @@ const OFFSETS_ROW: usize = 16;
 /// The most positions an [`InnerOffsets`] holds.
 const OFFSETS_MAX: usize = 1024;
 
+/// The rows of a [`ChunkGather`]: the positions over its first `axes` axes, in
+/// row-major order, each with the source offset those axes give it.
+///
+/// A gather may have any number of axes, and a call makes no list of them. The
+/// last of these axes, which changes from row to row, has its coordinate kept;
+/// the offset of the ones before it is worked out again when it wraps.
+struct Rows<'a> {
+    gather: &'a ChunkGather,
+    axes: usize,
+    /// The coordinate along the last of the axes, and that axis's extent (1
+    /// when there is none).
+    inner: usize,
+    n: usize,
+    /// What a step along it adds to the offset, where its source moves evenly
+    /// along the whole axis; otherwise each row's coordinate is looked up.
+    step: Option<i64>,
+    /// The position over the axes before it, and their source offset (`None`
+    /// in the ghost).
+    outer: usize,
+    outer_off: Option<i64>,
+    /// The row's source offset, `None` in the ghost.
+    off: Option<i64>,
+}
+
+impl<'a> Rows<'a> {
+    /// From row `row` on.
+    #[inline(always)]
+    fn at(gather: &'a ChunkGather, axes: usize, row: usize) -> Self {
+        let last = axes.checked_sub(1);
+        let n = last.map_or(1, |a| gather.shape[a]);
+        let even = |a: &usize| matches!(gather.segs[*a][..], [(0, len, _)] if len == n);
+        let mut rows = Rows {
+            gather,
+            axes,
+            inner: row % n,
+            n,
+            step: last.filter(even).map(|a| gather.strides[a]),
+            outer: row / n,
+            outer_off: None,
+            off: None,
+        };
+        rows.seek_outer();
+        rows
+    }
+
+    #[inline(always)]
+    fn seek_outer(&mut self) {
+        let g = self.gather;
+        let mut rest = self.outer;
+        self.outer_off = (0..self.axes.saturating_sub(1))
+            .rev()
+            .try_fold(0i64, |off, a| {
+                let at = rest % g.shape[a];
+                rest /= g.shape[a];
+                Some(off + g.strides[a] * g.coord(a, at)? as i64)
+            });
+        self.seek_inner();
+    }
+
+    #[inline(always)]
+    fn seek_inner(&mut self) {
+        let g = self.gather;
+        self.off = match self.axes.checked_sub(1) {
+            None => self.outer_off,
+            Some(a) => (self.outer_off.zip(g.coord(a, self.inner)))
+                .map(|(off, at)| off + g.strides[a] * at as i64),
+        };
+    }
+
+    #[inline(always)]
+    fn next(&mut self) {
+        self.inner += 1;
+        if self.inner == self.n {
+            self.inner = 0;
+            self.outer += 1;
+            self.seek_outer();
+        } else if let Some(step) = self.step {
+            self.off = self.off.map(|off| off + step);
+        } else {
+            self.seek_inner();
+        }
+    }
+}
+
 impl ChunkGather {
     /// `self` with [`Self::offsets`] built when the gather has no ghost, is
     /// not a plain shift and its innermost rows are shorter than
@@ -1828,7 +1912,7 @@ impl ChunkGather {
 
     /// [`Self::fill`] through [`Self::offsets`]: each period of the
     /// innermost axes is one pass over the offsets from the leading axes'
-    /// source offset, carried from period to period like an odometer.
+    /// source offset ([`Rows`]).
     ///
     /// # Safety
     /// As for [`Self::fill`], with `src` already advanced by `base`.
@@ -1844,18 +1928,13 @@ impl ChunkGather {
         let offs = &t.offs[..];
         let p = offs.len();
         let lead = self.shape.len() - t.axes;
-        let mut idx: SmallVec<[usize; 4]> = SmallVec::from_elem(0, lead);
-        let mut q = at / p;
+        let mut rows = Rows::at(self, lead, at / p);
         let mut r = at % p;
-        let mut off = 0i64;
-        for a in (0..lead).rev() {
-            idx[a] = q % self.shape[a];
-            q /= self.shape[a];
-            off += self.strides[a] * (self.segs[a][0].2 + idx[a]) as i64;
-        }
         let mut k = 0usize;
         while k < c {
             let len = (c - k).min(p - r);
+            // A gather with offsets has no ghost.
+            let off = rows.off.unwrap_or(0);
             unsafe {
                 let base = src.offset(off as isize);
                 let d = std::slice::from_raw_parts_mut(dst.add(k), len);
@@ -1865,15 +1944,7 @@ impl ChunkGather {
             }
             k += len;
             r = 0;
-            for a in (0..lead).rev() {
-                idx[a] += 1;
-                off += self.strides[a];
-                if idx[a] < self.shape[a] {
-                    break;
-                }
-                idx[a] = 0;
-                off -= self.strides[a] * self.shape[a] as i64;
-            }
+            rows.next();
         }
     }
 
@@ -1938,10 +2009,10 @@ impl ChunkGather {
     }
 
     /// Write output positions `at .. at + c` into `dst[0 .. c]`, one row of
-    /// the innermost axis at a time: the leading axes' source offset is
-    /// carried from row to row like an odometer, and each row is its
-    /// innermost-axis segments copied and the gaps between them zeroed. A
-    /// plain shift ([`Self::flat_shift`]) is copied in one piece instead.
+    /// the innermost axis at a time: each row, from the leading axes' source
+    /// offset ([`Rows`]), is its innermost-axis segments copied and the gaps
+    /// between them zeroed. A plain shift ([`Self::flat_shift`]) is copied in
+    /// one piece instead.
     ///
     /// # Safety
     /// `src` must hold the plan's source box row-major and `dst` `c`
@@ -1964,21 +2035,12 @@ impl ChunkGather {
         let nd = self.shape.len();
         let last = self.shape[nd - 1];
         let s_last = self.strides[nd - 1];
-        // The leading coordinates of the first row, and each one's source
-        // contribution (`None` in the ghost).
-        let mut idx: SmallVec<[usize; 4]> = SmallVec::from_elem(0, nd - 1);
-        let mut part: SmallVec<[Option<i64>; 4]> = SmallVec::from_elem(None, nd - 1);
-        let mut rest = at / last;
-        for a in (0..nd - 1).rev() {
-            idx[a] = rest % self.shape[a];
-            rest /= self.shape[a];
-            part[a] = self.coord(a, idx[a]).map(|x| self.strides[a] * x as i64);
-        }
+        let mut rows = Rows::at(self, nd - 1, at / last);
         let mut col = at % last;
         let mut k = 0usize;
         while k < c {
             let len = (c - k).min(last - col);
-            let off = part.iter().try_fold(0i64, |o, p| p.map(|p| o + p));
+            let off = rows.off;
             unsafe {
                 let d = std::slice::from_raw_parts_mut(dst.add(k), len);
                 match off {
@@ -2015,18 +2077,7 @@ impl ChunkGather {
             }
             k += len;
             col = 0;
-            // Next row: advance the leading odometer.
-            let mut a = nd - 1;
-            while a > 0 {
-                a -= 1;
-                idx[a] += 1;
-                if idx[a] < self.shape[a] {
-                    part[a] = self.coord(a, idx[a]).map(|x| self.strides[a] * x as i64);
-                    break;
-                }
-                idx[a] = 0;
-                part[a] = self.coord(a, 0).map(|x| self.strides[a] * x as i64);
-            }
+            rows.next();
         }
     }
 
@@ -2061,30 +2112,23 @@ impl ChunkGather {
     }
 
     /// [`Self::fill`] for a gather that [`covers_box`](Self::covers_box): each
-    /// element's source offset carried from the previous one, the innermost
-    /// axis fastest.
+    /// row's source offset carried from the one before.
     ///
     /// # Safety
     /// As for [`Self::fill`].
     #[inline(always)]
     unsafe fn fill_covered(&self, src: *const f64, at: usize, c: usize, dst: *mut f64) {
-        let nd = self.shape.len();
-        let mut idx: SmallVec<[usize; 4]> = SmallVec::from_elem(0, nd);
-        let mut off = 0i64;
-        let mut rest = at;
-        for a in (0..nd).rev() {
-            idx[a] = rest % self.shape[a];
-            rest /= self.shape[a];
-            off += self.strides[a] * (self.segs[a][0].2 + idx[a]) as i64;
-        }
-        let last = nd - 1;
+        let last = self.shape.len() - 1;
         let (n_last, s_last) = (self.shape[last], self.strides[last]);
-        let mut col = idx[last];
+        let mut rows = Rows::at(self, last, at / n_last);
+        let mut col = at % n_last;
+        // The source offset of the innermost axis's first element.
+        let first = s_last * self.segs[last][0].2 as i64;
         let mut copied = 0;
         while copied < c {
             let len = (c - copied).min(n_last - col);
             // The innermost stride is constant for the rest of this row.
-            // Update the leading coordinates only when crossing a row boundary.
+            let off = rows.off.unwrap_or(0) + first + s_last * col as i64;
             unsafe {
                 let row = src.offset(off as isize);
                 let out = std::slice::from_raw_parts_mut(dst.add(copied), len);
@@ -2099,20 +2143,8 @@ impl ChunkGather {
                 }
             }
             copied += len;
-            if copied == c {
-                break;
-            }
-            off -= col as i64 * s_last;
             col = 0;
-            for a in (0..last).rev() {
-                idx[a] += 1;
-                off += self.strides[a];
-                if idx[a] < self.shape[a] {
-                    break;
-                }
-                idx[a] = 0;
-                off -= self.strides[a] * self.shape[a] as i64;
-            }
+            rows.next();
         }
     }
 
@@ -2367,6 +2399,39 @@ pub(crate) struct FusedSpec {
     /// worked out when the group first runs; `None` inside when its box is
     /// larger.
     pub short: std::sync::OnceLock<Option<super::exec::ShortCode>>,
+    /// The micro-ops each row needs, where the build knows which side a
+    /// select takes along it (the `decided_select` pass, [`super::decided`]).
+    /// An executor that ignores them runs `micro`, with the same bits.
+    pub by_row: Option<Box<RowLists>>,
+}
+
+/// Lists of micro-ops for the rows of a group (see [`FusedSpec::by_row`]).
+#[derive(Clone, Debug)]
+pub(crate) struct RowLists {
+    /// Distinct, so at most one per stretch.
+    pub lists: Vec<MicroList>,
+    /// What covers the box, in the order of the schedule.
+    pub stretches: Vec<Stretch>,
+}
+
+/// Elements `from .. from + len` of a run, and the list they take.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Stretch {
+    pub run: u32,
+    pub from: u32,
+    pub len: u32,
+    pub list: u16,
+}
+
+/// Micro-ops with what [`FusedSpec`] says of its own.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct MicroList {
+    pub micro: Vec<MicroOp>,
+    /// The register of each output.
+    pub outputs: SmallVec<[GroupIx; 2]>,
+    pub direct: SmallVec<[(u32, u32); 2]>,
+    /// The register a reduction folds.
+    pub reduce: Option<GroupIx>,
 }
 
 /// One span of a fused group's micro-ops (see [`FusedSpec::skips`]).
@@ -2748,6 +2813,8 @@ pub(crate) struct FaultCand {
     /// What leads the oracle to the read, outermost first.
     pub path: Vec<PathCond>,
     pub what: FaultWhat,
+    /// Faulting positions by logical axis, empty when every cell needs checking.
+    pub positions: Vec<Vec<bool>>,
     /// The slot an [`Instr::DataGather`] over the candidate's box wrote,
     /// `NaN` wherever a subscript fell outside its source: a cell where it
     /// holds a number does not fault, whatever its conditions.
@@ -2833,6 +2900,48 @@ impl OobDim {
     }
 }
 
+impl FaultWhat {
+    /// Combine source dimensions once, before visiting the box. Fixed faults
+    /// and runtime subscripts require checking every cell.
+    pub(super) fn positions(&self, rank: usize) -> Vec<Vec<bool>> {
+        let Self::ConstOob { dims, .. } = self else {
+            return Vec::new();
+        };
+        if dims.iter().any(|od| match &od.sub {
+            OobSub::Fixed(r) => od.faults(*r),
+            OobSub::Axis { .. } => false,
+            OobSub::Data { .. } => od.error,
+        }) {
+            return Vec::new();
+        }
+        let mut positions = vec![Vec::new(); rank];
+        for od in dims {
+            if let OobSub::Axis { axis, raw } = &od.sub {
+                let flags = &mut positions[*axis as usize];
+                flags.resize(raw.len(), false);
+                for (flag, &r) in flags.iter_mut().zip(raw) {
+                    *flag |= od.faults(r);
+                }
+            }
+        }
+        positions
+    }
+}
+
+#[test]
+fn fault_positions_combine_dimensions_on_the_inner_axis() {
+    let dim = |raw| OobDim {
+        n: 3,
+        error: true,
+        sub: OobSub::Axis { axis: 1, raw },
+    };
+    let what = FaultWhat::ConstOob {
+        name: "table".into(),
+        dims: vec![dim(vec![0, 1, 2]), dim(vec![2, 3, 4])],
+    };
+    assert_eq!(what.positions(2), [vec![], vec![true, false, true]]);
+}
+
 impl FaultCand {
     /// The conditions and computed subscripts this candidate reads.
     pub(crate) fn operands(&self) -> impl Iterator<Item = &Operand> {
@@ -2868,31 +2977,6 @@ impl FaultCand {
                     .then(|| crate::simulate_array::eval::const_oob_message(name, raw, od.n, d))
             }),
         }
-    }
-
-    /// Whether any cell may fault whatever its position, so that the search
-    /// has to ask at every one: no out-of-range read, a fixed subscript out of
-    /// range, or a subscript known only at run time.
-    fn any_cell_may_fault(&self) -> bool {
-        let FaultWhat::ConstOob { dims, .. } = &self.what else {
-            return true;
-        };
-        dims.iter().any(|od| match &od.sub {
-            OobSub::Fixed(r) => od.faults(*r),
-            OobSub::Axis { .. } => false,
-            OobSub::Data { .. } => od.error,
-        })
-    }
-
-    /// Whether some source dim read along box axis `axis` faults at `p`.
-    fn faults_at(&self, axis: usize, p: usize) -> bool {
-        let FaultWhat::ConstOob { dims, .. } = &self.what else {
-            return false;
-        };
-        dims.iter().any(|od| match &od.sub {
-            OobSub::Axis { axis: a, raw } => *a as usize == axis && od.faults(raw[p]),
-            _ => false,
-        })
     }
 
     /// The key of the fault at `cell`.
@@ -2934,7 +3018,7 @@ impl FaultCand {
         // its parent. Place its faults at the first cell that admits it.
         let mut prefix = self.prefix.clone();
         for parent in &self.parents {
-            let mut cell: SmallVec<[usize; 4]> = SmallVec::from_elem(0, parent.shape.len());
+            let mut cell = CallDims::from_elem(0, parent.shape.len());
             if !walk_fault_box(
                 (&parent.shape, &parent.visit),
                 0,
@@ -2961,9 +3045,8 @@ impl FaultCand {
         if self.shape.contains(&0) {
             return None;
         }
-        let all = self.any_cell_may_fault();
         let rank = self.shape.len();
-        let mut cell: SmallVec<[usize; 4]> = SmallVec::from_elem(0, rank);
+        let mut cell = CallDims::from_elem(0, rank);
         // Depth-first over the visiting order. Below a level whose position
         // faults on its own, every cell is a candidate; otherwise the last
         // level visits only its faulting positions.
@@ -2972,7 +3055,7 @@ impl FaultCand {
             (&self.shape, &self.visit),
             0,
             false,
-            &|axis, p| all || self.faults_at(axis, p),
+            &|axis, p| self.positions.is_empty() || self.positions[axis].get(p) == Some(&true),
             &mut cell,
             &mut |c| {
                 if !self
