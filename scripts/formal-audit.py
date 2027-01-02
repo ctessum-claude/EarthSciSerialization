@@ -62,6 +62,8 @@ REGISTRY_DIR = FORMAL / "properties"
 QUESTIONS = FORMAL / "QUESTIONS.md"
 
 SPEC_FILES = ("esm-spec.md", "CONFORMANCE_SPEC.md")
+# The library specification has no inventory, but its sections name Lean too.
+REFERENCE_FILES = (*SPEC_FILES, "esm-libraries-spec.md")
 CLASSES = ("semantic", "later", "out_of_scope")
 AREAS = (
     "closed_functions",
@@ -592,7 +594,7 @@ def lean_declarations(source):
 def check_references(args):
     report = Report()
     refs, declared = [], {}
-    for name in SPEC_FILES:
+    for name in REFERENCE_FILES:
         found, errors = lean_references(SpecText(ROOT / name))
         refs += [(name, ref) for ref in found]
         for e in errors:
@@ -721,6 +723,7 @@ SCRIPTS = ROOT / "scripts"
 ESM_LEAN = FORMAL / ".lake" / "build" / "bin" / "esm-lean"
 INLINE_RUNNER = SCRIPTS / "run-inline-tests-conformance.py"
 LEAN_INLINE_TESTS = SCRIPTS / "run-lean-inline-tests.py"
+LEAN_FLATTEN = SCRIPTS / "run-lean-flatten-conformance.py"
 # The expected outputs with a generator of their own -> the command that recomputes
 # them with `esm-lean` and exits nonzero when a committed one differs. The
 # documents' generator covers `document_format` and `canonical_document`.
@@ -729,6 +732,10 @@ GENERATED_TIERS = {
     "canonical": (SCRIPTS / "run-canonical-lean.py",),
     "determinism": (SCRIPTS / "run-determinism-conformance.py", "--bindings", "lean"),
     "closed_functions": (SCRIPTS / "run-closed-functions-lean.py", "--no-build"),
+    "flatten": (SCRIPTS / "generate-flatten-corpus.py", "--check"),
+    "placeholder_instances": (LEAN_FLATTEN, "--tier", "placeholder_instances"),
+    "placeholder_axes": (LEAN_FLATTEN, "--tier", "placeholder_axes"),
+    "round_trip": (SCRIPTS / "run-lean-save-conformance.py",),
 }
 
 

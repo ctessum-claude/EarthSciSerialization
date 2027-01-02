@@ -1,28 +1,16 @@
 #!/usr/bin/env python3
 """Generate the cross-language `flatten` conformance corpus.
 
-The Python `earthsci_ast.flatten` (pkg/earthsci-ast-py) is the ORACLE. That is a
-measured choice, not a default: esm-libraries-spec §4.7.5 step 4 fixed the
-canonical `FlattenedSystem` shape only in `esm: 1.0.0`, and at that moment the
-five bindings disagreed four ways about the parameter vector of ONE document
-(tests/fixtures/sde/ornstein_uhlenbeck.esm). Python was already right on the two
-properties the corpus cannot recover after the fact:
+The Lean model is the REFERENCE: `esm-lean flatten` computes every recorded field,
+and `--check` fails when a committed one is not what it gives. Two parts come from
+the Python `earthsci_ast.flatten` instead:
 
-  * DOCUMENT ORDER. Step 4 makes ordering normative — components in file order,
-    variables in declaration order, coupling-merged entries keeping their first
-    occurrence (or trailing their new owner's equations). A parameter vector is positional, so Go's sorted order and
-    Julia's Dict-hash order are observable defects. Python already emits
-    [OU.theta, OU.sigma, OU.Bw], the order the file declares.
-  * FULL PER-VARIABLE METADATA. Step 4's "Full metadata, not names" requires each
-    `name -> variable` map to carry units / default / shape / update /
-    distribution. A corpus generated from a names-only oracle could never pin
-    them.
+  * `template_registry`, because the model expands every reference and so carries
+    no registry (`NOT_IN_LEAN`);
+  * the cases of `LEAN_EXCEPTIONS`, each with its reason.
 
-Python was NOT right about everything, and the two gaps it had are why this
-script exists at all: `flatten` discarded the §6.3.1 classification the binding
-already computed correctly (`system_kind()` returned "sde" for the OU document
-while `flatten()` produced a struct that could not say so), and it carried no
-merged template registry. Both are fixed in the same commit as this generator.
+Regenerating also runs Python on every case, so the self-assertions below hold for
+both. Where the two disagree, the corpus records what Lean gives.
 
 WHAT EACH CASE RECORDS
 ----------------------
@@ -55,7 +43,7 @@ the other bindings:
   8. A name in BOTH `state_variables` and `observed_variables` is ARRAYED —
      §4.7.5's dual membership is for the observed that "materializes into a
      buffer", so a SCALAR observed appearing in the solved-for vector is a
-     bug in the oracle, not a case to record.
+     bug, not a case to record.
   9. Every equation records at least one contribution, and every contribution
      at least one origin, each naming exactly one of `component` / `coupling`,
      with no origin repeated (esm-libraries-spec §4.7.5, per-term provenance).
@@ -63,25 +51,44 @@ the other bindings:
      suite (tests/test_term_provenance.py), not here.
 
 Regenerate with:  python3 scripts/generate-flatten-corpus.py
+Check with:       python3 scripts/generate-flatten-corpus.py --check  (Lean only)
 Output:           tests/conformance/flatten/cases.json
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "pkg", "earthsci-ast-py", "src"))
 
-from earthsci_ast import canonicalize_document, flatten, load_path  # noqa: E402
-from earthsci_ast.serialize import _serialize_expression  # noqa: E402
-from earthsci_ast.classification import SYSTEM_KINDS  # noqa: E402
-from earthsci_ast.esm_types import ExprNode  # noqa: E402
-
 OUT_DIR = os.path.join(ROOT, "tests", "conformance", "flatten")
+ESM_LEAN = os.path.join(ROOT, "formal", ".lake", "build", "bin", "esm-lean")
+
+NOT_IN_LEAN = ("template_registry",)
+# The code Lean refuses each case with, or None where it flattens to another system.
+LEAN_EXCEPTIONS: dict[str, tuple[str | None, str]] = {
+    "advanced_coupling": (
+        None,
+        "the corpus lists a transform's target after the unknown declared behind it, and "
+        "esm-libraries-spec §4.7.5 puts variables in declaration order",
+    ),
+    "bare_reference_resolution": (
+        "event_affects_parameter",
+        "an event of the document writes a parameter, which esm-spec §5.3 refuses",
+    ),
+    "operator_compose_translate": (
+        "undefined_variable",
+        "an equation of the document reads a name no component declares (esm-spec §4.9.1)",
+    ),
+}
 
 # --- the curated fixture set, by tier ---------------------------------------
 #
@@ -1238,6 +1245,9 @@ UNCOVERED_TIERS: list[dict[str, str]] = []
 
 def _expr(value):
     """An expression as `canonicalize_document` writes it (API_SPEC §5.4)."""
+    from earthsci_ast import canonicalize_document
+    from earthsci_ast.serialize import _serialize_expression
+
     if not isinstance(value, (str, int, float)):
         value = _serialize_expression(value)
     return canonicalize_document(value)
@@ -1245,6 +1255,8 @@ def _expr(value):
 
 def _scalar(value):
     """A default / literal in a JSON-safe, language-neutral form."""
+    from earthsci_ast.esm_types import ExprNode
+
     if isinstance(value, ExprNode):
         return {"expr": _expr(value)}
     if isinstance(value, (list, tuple)):
@@ -1363,6 +1375,156 @@ def _record(flat) -> dict:
     }
 
 
+# --- the Lean record ---------------------------------------------------------
+
+
+def _esm_lean(adapter: str, *args: str, text: str | None = None) -> str:
+    done = subprocess.run([adapter, *args], input=text, capture_output=True, text=True)
+    if done.returncode:
+        raise LeanRefusal(json.loads(done.stderr.splitlines()[-1]))
+    return done.stdout
+
+
+class LeanRefusal(Exception):
+    @property
+    def code(self) -> str:
+        return self.args[0]["code"]
+
+
+def _canonical(adapter: str, trees: list) -> list:
+    """The trees with every expression as `canonicalize_document` writes it."""
+    with tempfile.NamedTemporaryFile("w", suffix=".json") as file:
+        json.dump({"args": trees}, file)
+        file.flush()
+        return json.loads(_esm_lean(adapter, "canon", file.name))["args"]
+
+
+def _lean_variable(name: str, var: dict) -> dict:
+    default = var.get("default")
+    update = var.get("update") or []
+    return {
+        "name": name,
+        "role": var["role"],
+        "units": var.get("units"),
+        "default": {"expr": default} if isinstance(default, (dict, str)) else default,
+        "shape": var.get("shape") or None,
+        "update_kinds": [u["kind"] for u in (update if isinstance(update, list) else [update])],
+        "distribution_kind": var.get("distribution", {}).get("kind"),
+        "lb": var.get("lb"),
+        "ub": var.get("ub"),
+        "source_system": var["source_system"],
+    }
+
+
+def _lean_record(adapter: str, path: str) -> dict:
+    """The record of a case as `esm-lean flatten` computes it, without `NOT_IN_LEAN`."""
+    flat = json.loads(_esm_lean(adapter, "flatten", path))
+    lists = ("equations", "field_ics", "continuous_events", "discrete_events")
+    flat.update(zip(lists, _canonical(adapter, [flat[key] for key in lists])))
+    variables = {
+        key: [_lean_variable(name, var) for name, var in flat[key].items()]
+        for key in ("state_variables", "parameters", "observed_variables")
+    }
+    events = {
+        key: [
+            {
+                "name": event.get("name"),
+                "conditions": event.get("conditions", []),
+                "affects": [
+                    {side: affect[side] for side in ("lhs", "rhs")}
+                    for affect in event.get("affects", [])
+                ],
+            }
+            for event in flat[key]
+        ]
+        for key in ("continuous_events", "discrete_events")
+    }
+    domain = flat["domain"]
+    return {
+        "system_kind": flat["system_kind"],
+        "independent_variables": flat["independent_variables"],
+        **variables,
+        **{
+            key: list(flat[key])
+            for key in ("algebraic_variables", "brownian_parameters", "discrete_parameters")
+        },
+        "equation_count": len(flat["equations"]),
+        "equations": [
+            {
+                "lhs": eq["lhs"],
+                "rhs": eq["rhs"],
+                "source_system": eq["source_system"],
+                "contributions": [
+                    {"rhs": c["expr"], "origins": c["origins"]}
+                    for c in eq["contributions"]
+                ],
+            }
+            for eq in flat["equations"]
+        ],
+        **events,
+        "domain": domain
+        and {
+            key: domain.get(key) for key in ("independent_variable", "element_type", "array_type")
+        },
+        "metadata": {
+            key: flat["metadata"][key]
+            for key in ("source_systems", "coupling_rules", "operator_applies", "callbacks")
+        },
+        "index_sets": list(flat["index_sets"]),
+        "field_ics": [
+            {"state": ic["target"], "expr": ic["rhs"]} for ic in flat["field_ics"]
+        ],
+        "loader_fields": [
+            {key: f[key] for key in ("name", "owner", "source", "file_variable", "cadence")}
+            for f in flat["loader_fields"]
+        ],
+        "lifted_shapes": flat["lifted_shapes"],
+    }
+
+
+def _same(a, b) -> bool:
+    """Equal JSON values, a number by its value and a boolean only to a boolean."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(_same(a[k], b[k]) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(map(_same, a, b))
+    return isinstance(a, bool) == isinstance(b, bool) and a == b
+
+
+def check_lean(adapter: str) -> int:
+    """Every committed case is what Lean gives, and each exception still is one."""
+    with open(os.path.join(OUT_DIR, "cases.json"), encoding="utf-8") as fh:
+        cases = json.load(fh)["cases"]
+
+    def differs(case: dict) -> str | None:
+        code, _ = LEAN_EXCEPTIONS.get(case["id"], (None, ""))
+        try:
+            record = _lean_record(adapter, os.path.join(ROOT, "tests", case["fixture"]))
+        except LeanRefusal as refusal:
+            return None if code == refusal.code else f"refused: {refusal}"
+        fields = [key for key in record if not _same(record[key], case[key])]
+        if case["id"] in LEAN_EXCEPTIONS:
+            if code:
+                return f"no longer refused with {code}"
+            return None if fields else "no longer an exception"
+        return fields and "; ".join(
+            f"{k}: expected {json.dumps(case[k])[:400]}, got {json.dumps(record[k])[:400]}"
+            for k in fields
+        )
+
+    with ThreadPoolExecutor(8) as pool:
+        found = [(case["id"], why) for case, why in zip(cases, pool.map(differs, cases)) if why]
+    for case_id, why in found:
+        print(f"{case_id}: {why}")
+    unknown = LEAN_EXCEPTIONS.keys() - {case["id"] for case in cases}
+    if found or unknown:
+        print(f"{len(found)} cases differ; exceptions without a case: {sorted(unknown)}")
+        return 1
+    owned = len(cases) - len(LEAN_EXCEPTIONS)
+    print(f"flatten: Lean gives {owned} of {len(cases)} cases")
+    return 0
+
+
 # --- self-assertions ---------------------------------------------------------
 
 
@@ -1372,6 +1534,8 @@ def _is_subsequence(sub: list[str], whole: list[str]) -> bool:
 
 
 def _check(case_id: str, rec: dict) -> None:
+    from earthsci_ast.classification import SYSTEM_KINDS
+
     names = lambda key: [v["name"] for v in rec[key]]  # noqa: E731
 
     parameters = names("parameters")
@@ -1499,6 +1663,15 @@ def _dump(corpus) -> str:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Generate the flatten conformance corpus.")
+    parser.add_argument("--check", action="store_true", help="compare with Lean, write nothing")
+    parser.add_argument("--adapter", default=ESM_LEAN, help="the built esm-lean")
+    args = parser.parse_args()
+    if args.check:
+        return check_lean(args.adapter)
+
+    from earthsci_ast import flatten, load_path
+
     cases = []
     for tier, case_id, rel in CASES:
         path = os.path.join(ROOT, "tests", rel)
@@ -1510,6 +1683,11 @@ def main() -> int:
         again = _record(flatten(load_path(path)))
         if json.dumps(rec, sort_keys=True) != json.dumps(again, sort_keys=True):
             raise SystemExit(f"{case_id}: flatten is not deterministic")
+        if case_id not in LEAN_EXCEPTIONS:
+            for key, value in _lean_record(args.adapter, path).items():
+                if not _same(rec[key], value):
+                    print(f"{case_id}: {key}: Python departs from Lean")
+                    rec[key] = value
         _check(case_id, rec)
         cases.append({"id": case_id, "tier": tier, "fixture": rel, **rec})
 
@@ -1542,7 +1720,7 @@ def main() -> int:
     corpus = {
         "$comment": (
             "Cross-language `flatten` conformance corpus. GENERATED by "
-            "scripts/generate-flatten-corpus.py from the Python oracle - do not "
+            "scripts/generate-flatten-corpus.py from the Lean model - do not "
             "hand-edit. Each case pins the canonical FlattenedSystem field set of "
             "esm-libraries-spec §4.7.5 step 4 for one shared fixture: the ordered "
             "contents of every map, the per-variable metadata (units, default, "
@@ -1581,7 +1759,10 @@ def main() -> int:
             "where an entry names a `code`, with that diagnostic code; the message "
             "contains each of its `names`."
         ),
-        "oracle": "earthsci_ast.flatten (pkg/earthsci-ast-py)",
+        "reference_binding": "lean",
+        "other_references": {
+            "python": [*NOT_IN_LEAN, *(f"cases/{case_id}" for case_id in LEAN_EXCEPTIONS)]
+        },
         "spec": "esm-libraries-spec §4.7.5 step 4; esm-spec §6.3.1",
         "expression_form": "canonicalize_document (API_SPEC §5.4)",
         "cases": cases,

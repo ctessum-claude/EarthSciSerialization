@@ -1,6 +1,7 @@
 {
   "category": "placeholder_axes",
   "version": "1.0.0",
+  "reference_binding": "lean",
   "spec": "esm-spec §6.4, \"Another operator model's intermediate\" and \"Axes of `_var`\"",
   "description": "What an operator model written on `_var` gives a state with more axes than it uses, and what it reads of another operator model. Every case gives names, shapes and, in the tests of its fixture, values computed by hand. Refusals are required of flatten, except the two that load gives.",
   "bindings_required": [

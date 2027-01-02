@@ -2,11 +2,8 @@
 
 Drives the shared corpus at ``tests/conformance/flatten/cases.json``, which
 esm-libraries-spec §4.7.5 step 4 makes a cross-binding contract rather than five
-lookalike structs. The corpus is generated FROM this binding
-(``scripts/generate-flatten-corpus.py``), so for Python this module is a
-REGRESSION lock, not a discovery test: it fails when a change to `flatten` moves
-the oracle out from under the other four bindings without the corpus being
-regenerated deliberately.
+lookalike structs. The Lean model is its reference
+(``scripts/generate-flatten-corpus.py``).
 
 What is pinned per fixture:
 
@@ -54,7 +51,7 @@ IDS = [c["id"] for c in CASES]
 
 #: Every recorded field except the case's own bookkeeping keys. Enumerated from
 #: the corpus rather than hard-coded so a field added upstream is compared here
-#: without editing this module — and so a field SILENTLY DROPPED from the oracle
+#: without editing this module — and so a field SILENTLY DROPPED from `flatten`
 #: fails loudly instead of going uncompared.
 _BOOKKEEPING = {"id", "tier", "fixture"}
 
@@ -83,7 +80,7 @@ def test_the_corpus_is_not_empty():
     """A corpus that silently generated zero cases would make every parametrized
     test below vacuously green."""
     assert CASES, "the flatten corpus recorded no cases"
-    assert CORPUS["oracle"].startswith("earthsci_ast.flatten")
+    assert CORPUS["reference_binding"] == "lean"
 
 
 @pytest.mark.parametrize("case", CASES, ids=IDS)

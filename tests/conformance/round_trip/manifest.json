@@ -1,6 +1,7 @@
 {
   "category": "round_trip",
   "version": "2.0",
+  "reference_binding": "lean",
   "description": "Canonical fixtures every binding MUST round-trip under the LOAD-PRESERVATION contract of esm-spec.md 9.6.4 rule 5: save(load(F)) is compared against the ORIGINAL F, not against a second emit. See ../README.md for the adapter contract. Paths are relative to tests/.",
 
   "normalizations": [
