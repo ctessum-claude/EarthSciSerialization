@@ -27,11 +27,23 @@ struct _Bind
     contracted::Bool
     runtime::Bool
     swept::Tuple{Vararg{String}}
+    deferred::Union{Nothing, Function}
 end
+_Bind(cells, axis, dlo, dhi, contracted, runtime, swept) =
+    _Bind(cells, axis, dlo, dhi, contracted, runtime, swept, nothing)
+_resolve_bind(b::_Bind) = b.deferred === nothing ? b : b.deferred()::_Bind
 _Bind(cells, axis, dlo, dhi, contracted, runtime) = _Bind(cells, axis, dlo, dhi, contracted, runtime, ())
 _Bind(cells::_ISet) = _Bind(cells, "", 1, 0, false, false)
 _has_offsets(b::_Bind) = b.dlo <= b.dhi
 _with_cells(b::_Bind, c::_ISet) = _Bind(c, b.axis, b.dlo, b.dhi, b.contracted, b.runtime, b.swept)
+
+# An anonymous producer may have had its named range resolved to an
+# interval. Intersect it only when the subscript image is needed.
+function _clip_bind(b::_Bind, rc::_ISet)
+    b.runtime && return b
+    b.deferred === nothing && return _with_cells(b, _iset_intersect(b.cells, rc))
+    return _Bind(rc, "", 1, 0, false, false, b.swept, () -> _clip_bind(_resolve_bind(b), rc))
+end
 
 function _bind_merge(a::_Bind, b::_Bind)
     lo = _has_offsets(a) ? (_has_offsets(b) ? min(a.dlo, b.dlo) : a.dlo) : b.dlo
@@ -345,7 +357,7 @@ const _IMAGE_LIMIT = 50_000_000
 function _bind_sub(
         ctx::_NeedCtx, s::ASTExpr, env::Dict{String, _Bind},
         anchors::Dict{String, String}, dimset::Union{Nothing, String},
-        rule::String
+        rule::String; defer::Bool = false
     )
     cut = dimset === nothing ? nothing : get(ctx.axes.cut, dimset, nothing)
     vars, runtime = _sub_names(ctx, s, env)
@@ -371,6 +383,23 @@ function _bind_sub(
                 )
             )
         end
+    end
+    # Uncut dimensions of named reads consume no image. For an FAQ
+    # range, carry the sweep through intermediate indices until a read
+    # needs cells. A cut may reject the sweep above without enumerating it.
+    dimset !== nothing && cut === nothing && return _Bind(_ISet())
+    pending = any(v -> env[v].deferred !== nothing, vars)
+    if defer && (pending || (length(vars) > 1 && any(v -> !isempty(env[v].swept), vars)))
+        swept = Tuple(a for v in vars for a in env[v].swept)
+        resolve = () -> _bind_sub(ctx, s, env, anchors, dimset, rule)
+        return _Bind(_ISet(), "", 1, 0, false, false, swept, resolve)
+    end
+    if pending
+        resolved = copy(env)
+        for v in vars
+            resolved[v] = _resolve_bind(env[v])
+        end
+        return _bind_sub(ctx, s, resolved, anchors, dimset, rule)
     end
     # ---- the image ----
     idx = Dict{String, Int}(ctx.params)
@@ -644,9 +673,10 @@ function _restrict_env(
     end
     length(vars) == 1 || return env
     v = vars[1]
-    env[v].runtime && return env
+    b = _resolve_bind(env[v])
+    b.runtime && return env
     keep = Int[]
-    for x in _points(env[v].cells)
+    for x in _points(b.cells)
         idx[v] = x
         g = _const_int_or_nothing(s, idx, ctx.const_arrays)
         g === nothing && return env
@@ -654,7 +684,7 @@ function _restrict_env(
     end
     isempty(keep) && return nothing
     env2 = copy(env)
-    env2[v] = _with_cells(env[v], _iset_points(keep))
+    env2[v] = _with_cells(b, _iset_points(keep))
     return env2
 end
 
@@ -718,11 +748,11 @@ function _need_index_g!(
         anchors2 = copy(anchors)
         for (d, x) in enumerate(outs)
             d <= length(subs) || break
-            b = _bind_sub(ctx, subs[d], env, anchors, nothing, rule)
+            b = _bind_sub(ctx, subs[d], env, anchors, nothing, rule; defer = true)
             # (A range that names its set holds every cell the read can ask for.)
             if haskey(rd, x) && !b.runtime && !(rd[x] isa IndexSetRef)
                 rc = _range_cells(ctx, rd[x])
-                isempty(rc) || (b = _with_cells(b, _iset_intersect(b.cells, rc)))
+                isempty(rc) || (b = _clip_bind(b, rc))
             end
             env2[x] = b
             isempty(b.axis) || (anchors2[b.axis] = x)
@@ -731,7 +761,7 @@ function _need_index_g!(
             k in outs && continue
             env2[String(k)] = _contraction_bind(ctx, r)
         end
-        any(x -> haskey(env2, x) && !env2[x].runtime && isempty(env2[x].cells), outs) &&
+        any(x -> haskey(env2, x) && env2[x].deferred === nothing && !env2[x].runtime && isempty(env2[x].cells), outs) &&
             return nothing
         _need_walk!(ctx, o.expr_body, env2, anchors2, rule)
         o.filter === nothing || _need_walk!(ctx, o.filter, env2, anchors2, rule)

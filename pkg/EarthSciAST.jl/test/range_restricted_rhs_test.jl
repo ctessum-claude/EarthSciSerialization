@@ -1587,6 +1587,15 @@ _rrt_eq_ab(body) = Dict(
         ["m", "n"], Dict("m" => from("x"), "n" => from("y")), _rrt_op("*", "m", _rrt_ix("u", "i", "n"))
     )
 
+    # Doubling both loop lengths should not allocate their Cartesian product.
+    function halo_bytes(width)
+        prog, _ = program("difference", own_cell; width, body = shifted(width))
+        dec = cut("x")
+        @test halo(prog, dec) == Dict(("M.u", "x") => (0, 0))
+        return @allocated halo(prog, dec)
+    end
+    @test halo_bytes(512) < 3 * halo_bytes(256)
+
     # The derived set has no declared size and its producer starts at 2,
     # so the observed extent cannot be inferred as a dense 1-based range.
     observed = _rrt_faq(["k"], Dict("k" => [2, nx]), _rrt_ix("u", "k"))
