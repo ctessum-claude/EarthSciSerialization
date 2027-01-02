@@ -312,9 +312,6 @@ _lf_lanes(prob) = lanes(rhs_program(prob), :cells, ["x"]; chunk = 8)
     end
 end
 
-# The observeds fixed by the cells alone are kept between calls of the sections and
-# not by the function: a call the function runs must not leave the sections, which
-# run the call a lane faults in, with the values of other cells.
 @testset "a pointwise join gives its one term, signed zero and all" begin
     # `w[i, b, c]` holds `-z[i]` where the keys of `b` and `c` are equal, and 0
     # elsewhere: a join that reduces nothing adds nothing to its term.
@@ -343,6 +340,9 @@ end
     end
 end
 
+# The observeds fixed by the cells alone are kept between calls of the sections and
+# not by the function: a call the function runs must not leave the sections, which
+# run the call a lane faults in, with the values of other cells.
 @testset "a fault after calls at other cells and times" begin
     d = _lf_pass_doc(; last = _lf_taken(_LF_Z))
     on, off = esm_problem(d, (0.0, 1.0)), esm_problem(d, (0.0, 1.0); passes = _lf_off())
