@@ -305,7 +305,9 @@ fn a_pass_over_fused_groups_runs_without_fusion() {
             };
             fired += of(&compiled).fired;
             compiled.passes = PassSwitches::new().with("fuse", false).expect("a pass");
+            super::decided::forced::ANALYZED.set(false);
             let off = of(&compiled);
+            assert!(!super::decided::forced::ANALYZED.get());
             assert_eq!((off.ran, off.fired), (true, 0), "{label}: {name}");
         }
         assert!(fired > 0, "{name}");

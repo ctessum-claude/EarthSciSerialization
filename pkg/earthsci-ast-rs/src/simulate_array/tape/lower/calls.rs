@@ -447,9 +447,10 @@ pub(super) fn lay_out_and_fuse(
     } else {
         prog.n_rhs = cont;
     }
-    let decided =
-        (passes.on(Pass::DecidedSelect)).then(|| super::super::decided::BuildTime::of(prog));
+    let decide = passes.on(Pass::DecidedSelect);
+    let mut not_run = Default::default();
     if passes.on(Pass::Fuse) {
+        let decided = decide.then(|| super::super::decided::BuildTime::of(prog));
         let sunk = super::super::sink::sink_const_broadcasts(prog);
         let taken_branch = passes.on(Pass::TakenBranch);
         super::super::fuse::fuse_program(prog, cfg, taken_branch);
@@ -461,14 +462,14 @@ pub(super) fn lay_out_and_fuse(
         if passes.on(Pass::Prune) {
             super::super::prune::split_output_only(prog);
         }
-    }
-    // A pass on fused groups runs on a program without any too, and finds
-    // nothing: its record says that it ran whatever other pass is off.
-    let mut not_run = Default::default();
-    if let Some(known) = decided {
-        let n;
-        (n, not_run) = super::super::decided::decide_selects(prog, &known);
-        counts.note(Pass::DecidedSelect, n);
+        if let Some(known) = decided {
+            let n;
+            (n, not_run) = super::super::decided::decide_selects(prog, &known);
+            counts.note(Pass::DecidedSelect, n);
+        }
+    } else if decide {
+        // Report the enabled pass even when there are no groups to inspect.
+        counts.note(Pass::DecidedSelect, 0);
     }
     Ok(not_run)
 }
