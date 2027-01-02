@@ -1569,19 +1569,23 @@ _rrt_eq_ab(body) = Dict(
             "range_global_locality"
     end
 
+    # The same sum with its range written as an interval names no axis: its reach
+    # is the whole axis, and a tile that stores it has the values of the program.
     explicit = _rrt_faq([], Dict("q" => [1, nx]), _rrt_ix("p", "q", "row"))
-    let (prog, _) = program("total", cyclic; body = explicit)
-        @test code(() -> halo(prog, cut("x"))) == "range_global_locality"
-    end
 
-    # Shift the read inside the operator. Its image exceeds the enumeration limit.
-    width = isqrt(RRT._IMAGE_LIMIT) + 1
-    offset = _rrt_op("-", _rrt_op("+", "at", "q"), 1)
-    wrapped = _rrt_op("ifelse", _rrt_op(">", offset, width), _rrt_op("-", offset, width), offset)
-    shifted = sum_over("x", _rrt_ix("p", wrapped, "row"))
-    let (prog, _) = program("difference", u2; width, body = shifted)
+    # The shift inside the operator: refused, also where its image is too large to follow.
+    # An array that reads the state at the output cell only stays local.
+    function shifted(n)
+        offset = _rrt_op("-", _rrt_op("+", "at", "q"), 1)
+        return sum_over("x", _rrt_ix("p", _rrt_op("ifelse", _rrt_op(">", offset, n), _rrt_op("-", offset, n), offset), "row"))
+    end
+    for width in (nx, isqrt(RRT._IMAGE_LIMIT) + 1)
+        prog, _ = program("difference", u2; width, body = shifted(width))
         @test code(() -> halo(prog, cut("x"))) == "range_global_locality"
     end
+    own_cell = _rrt_faq(
+        ["m", "n"], Dict("m" => from("x"), "n" => from("y")), _rrt_op("*", "m", _rrt_ix("u", "i", "n"))
+    )
 
     # The derived set has no declared size and its producer starts at 2,
     # so the observed extent cannot be inferred as a dense 1-based range.
@@ -1603,8 +1607,13 @@ _rrt_eq_ab(body) = Dict(
     @test code(() -> restrict(prog, cut("x"); owned = ("x" => 1:4,), storage = ("x" => 1:nx,))) ==
         "range_global_locality"
 
-    for (name, arg, reach) in (("difference", u2, (0, 1)), ("stencil", u_at_step, (1, 0)))
-        prog, p = program(name, arg)
+    for (name, arg, body, reach) in (
+            ("difference", u2, bodies["difference"], (0, 1)),
+            ("stencil", u_at_step, bodies["stencil"], (1, 0)),
+            ("total", cyclic, explicit, (nx - 1, nx - 1)),
+            ("difference", own_cell, shifted(nx), (0, 0)),
+        )
+        prog, p = program(name, arg; body)
         dec = cut("x")
         @test halo(prog, dec) == Dict(("M.u", "x") => reach)
         block = only(tile_layout(prog).u)

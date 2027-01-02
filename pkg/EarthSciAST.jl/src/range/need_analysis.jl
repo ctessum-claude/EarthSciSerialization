@@ -360,16 +360,7 @@ function _bind_sub(
     end
     # A nested array's output index read at a contraction index, the `k` of
     # `Σ_q (u[k] for k)[q]`, runs over what that index does.
-    if dimset === nothing
-        # An anonymous read can combine the output and contraction indices
-        # before either reaches a named state dimension.
-        for v in vars, axis in env[v].swept
-            isempty(axis) && continue
-            any(w -> env[w].axis == axis, vars) && throw(
-                _global_locality(rule, axis, "it contracts (or scans) over the index `$v` along it")
-            )
-        end
-    elseif cut !== nothing
+    if cut !== nothing
         aligned = any(v -> env[v].axis == cut[1], vars)
         for v in vars
             b = env[v]
@@ -385,11 +376,11 @@ function _bind_sub(
     idx = Dict{String, Int}(ctx.params)
     pts = Int[]
     n = prod((length(env[v].cells) for v in vars); init = 1)
-    n > _IMAGE_LIMIT && _refuse_rule(
-        _rule_display(rule),
-        "tile restriction: the subscript `$(s)` ranges over " *
-            "$n index combinations"
-    )
+    if n > _IMAGE_LIMIT
+        # Too many cells to follow: unknown, and refused where it reads a cut axis.
+        cut === nothing && return _Bind(_ISet(), "", 1, 0, false, true)
+        throw(_global_locality(rule, dimset, "its subscript `$(s)` ranges over $n index combinations"))
+    end
     function evalat()
         g = _const_int_or_nothing(s, idx, ctx.const_arrays)
         (g === nothing && cut !== nothing) && throw(
@@ -591,14 +582,10 @@ end
 # The binding of a contraction index over the `ranges` entry `r`.
 function _contraction_bind(ctx::_NeedCtx, r)
     cells = _range_cells_or_nothing(ctx, r)
-    # Resolved ranges and explicit intervals have no set name. Keep every
-    # matching cut axis, since several axes can have the same extent.
-    swept = if r isa IndexSetRef
-        (get(ctx.axes.cut, r.from, ("", false))[1],)
-    else
-        Tuple(a for (a, n) in ctx.axes.N if cells == _ISet(1:n))
-    end
-    return _Bind(something(cells, _ISet()), "", 1, 0, true, cells === nothing, isempty(swept) ? ("",) : swept)
+    # Only a name says which axis a range runs over: an interval as long as an
+    # axis may run over another. What such a range reads is followed cell by cell.
+    axis = r isa IndexSetRef ? get(ctx.axes.cut, r.from, ("", false))[1] : ""
+    return _Bind(something(cells, _ISet()), "", 1, 0, true, cells === nothing, (axis,))
 end
 
 # The build-time integer value of subscript `e` under the loop bindings `env`
