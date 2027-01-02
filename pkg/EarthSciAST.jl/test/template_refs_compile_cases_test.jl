@@ -744,7 +744,8 @@ end
     vars = _tc_d(
         "u" => _tc_d("type" => "unknown", "units" => "1", "shape" => ["lev"], "default" => 1.5),
         "a" => _tc_d("type" => "unknown", "units" => "1", "shape" => ["col"], "default" => 2.5),
-        "y" => _tc_d("type" => "unknown", "units" => "1", "default" => 0.0)
+        "y" => _tc_d("type" => "unknown", "units" => "1", "default" => 0.0),
+        "n" => _tc_d("type" => "parameter", "units" => "1", "shape" => ["lev"], "default" => [0.0, 2.0, 1.0, 1.0])
     )
     defs = _tc_d(
         "second" => _tc_tpl(["v", "a"], _tc_ix(_tc_op("+", "v", "a"), 2)),
@@ -756,8 +757,10 @@ end
         defs, ["lev" => 4, "col" => 3]
     )
     _tc_check(doc(_tc_ref("second"; v = "u", a = 3)); ref = doc(_tc_op("+", _tc_ix("u", 2), 3)))
-    lookup = _tc_ref("lookup"; table = "a", i = _tc_op("floor", "u"))
-    expected = doc(_tc_ix("a", _tc_op("floor", _tc_ix("u", 2))))
+    # The positions `floor(u) + n` are 1, 3, 2, 2.
+    position = _tc_op("+", _tc_op("floor", "u"), "n")
+    lookup = _tc_ref("lookup"; table = "a", i = position)
+    expected = doc(_tc_ix("a", _tc_op("+", _tc_op("floor", _tc_ix("u", 2)), _tc_ix("n", 2))))
     _tc_check(doc(_tc_ix(lookup, 2)); ref = expected)
-    _tc_check(doc(_tc_ref("pick"; table = "a", i = _tc_op("floor", "u"))); ref = expected)
+    _tc_check(doc(_tc_ref("pick"; table = "a", i = position)); ref = expected)
 end
