@@ -1,0 +1,105 @@
+{
+  "esm": "2.4.0",
+  "metadata": {
+    "name": "DuplicateNodeId (nested nodes)",
+    "description": "Invalid: two nodes inside larger expressions carry `id: \"decay_rate\"` (esm-spec §4.7). Each finding is at the node itself, not at the expression that holds it. Expected errors: duplicate_node_id @ /models/A/equations/0/rhs/args/0 and /models/B/equations/0/rhs/args/0.",
+    "authors": [
+      "EarthSciML"
+    ],
+    "created": "2026-12-16T00:00:00Z"
+  },
+  "models": {
+    "A": {
+      "variables": {
+        "x": {
+          "type": "unknown",
+          "units": "1",
+          "default": 1.0,
+          "description": "State."
+        },
+        "k": {
+          "type": "parameter",
+          "units": "1/s",
+          "default": 1.0,
+          "description": "Rate."
+        }
+      },
+      "equations": [
+        {
+          "lhs": {
+            "op": "D",
+            "args": [
+              "x"
+            ],
+            "wrt": "t"
+          },
+          "rhs": {
+            "op": "+",
+            "args": [
+              {
+                "op": "*",
+                "id": "decay_rate",
+                "args": [
+                  {
+                    "op": "-",
+                    "args": [
+                      "k"
+                    ]
+                  },
+                  "x"
+                ]
+              },
+              0
+            ]
+          }
+        }
+      ]
+    },
+    "B": {
+      "variables": {
+        "y": {
+          "type": "unknown",
+          "units": "1",
+          "default": 1.0,
+          "description": "State."
+        },
+        "k": {
+          "type": "parameter",
+          "units": "1/s",
+          "default": 1.0,
+          "description": "Rate."
+        }
+      },
+      "equations": [
+        {
+          "lhs": {
+            "op": "D",
+            "args": [
+              "y"
+            ],
+            "wrt": "t"
+          },
+          "rhs": {
+            "op": "+",
+            "args": [
+              {
+                "op": "*",
+                "id": "decay_rate",
+                "args": [
+                  {
+                    "op": "-",
+                    "args": [
+                      "k"
+                    ]
+                  },
+                  "y"
+                ]
+              },
+              0
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

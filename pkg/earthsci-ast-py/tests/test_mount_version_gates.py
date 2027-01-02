@@ -33,7 +33,7 @@ def test_a_newer_root_does_not_make_an_older_leaf_legal(fname):
 
 def test_a_template_library_is_held_to_its_own_version():
     """A template library is a file held to its own version too (esm-spec §4.7,
-    §4.8.5 item 6): a 1.1.0 library whose template body carries a unit-bearing
+    §4.8.5): a 1.1.0 library whose template body carries a unit-bearing
     const is refused, whatever the importing document declares."""
     fname = "version_gate_library_older_const_units.esm"
     with pytest.raises(Exception) as excinfo:

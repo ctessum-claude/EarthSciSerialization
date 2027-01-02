@@ -1,4 +1,4 @@
-import Esm.Document.Version
+import Esm.Validity.Versions
 
 /-! Saving a loaded document (esm-spec §4.7 "Save-time version floors", §9.6.4 rule 5).
 
@@ -14,53 +14,29 @@ private def look (key : String) : Json → Option Json
   | .obj entries => (entries.find? (·.1 == key)).map Prod.snd
   | _ => none
 
-/-- Whether a value, or one anywhere inside it, satisfies `p`. -/
-partial def holds (p : Json → Bool) (value : Json) : Bool :=
-  p value || match value with
-    | .arr items => items.any (holds p)
-    | .obj entries => entries.any (holds p ·.2)
-    | _ => false
-
-def isOp (names : List String) (node : Json) : Bool :=
-  match look "op" node with
-  | some (.str name) => names.contains name
-  | _ => false
-
-/-- A bound of a variable, in an accepted form. -/
-def hasBound (accepts : Json → Bool) (component : Json) : Bool :=
-  match look "variables" component with
-  | some (.obj entries) => entries.any fun (_, declaration) =>
-      ["lb", "ub"].any fun key => (look key declaration).any accepts
-  | _ => false
-
 /-- Whether a component, or the document itself, holds a block of definitions. -/
 def hasDefinitions (node : Json) : Bool :=
   (look "operators" node).any (fun | .obj _ => true | _ => false) &&
     ["variables", "species", "metadata"].any fun key => (look key node).isSome
 
-/-- Each construct that loading can bring into a document of an earlier version, with the
-version that introduced it: what a mount brings in, and the present name of the blocks
-of definitions (§9.6.5). -/
-def floors : List ((Nat × Nat) × (Json → Bool)) := [
-  ((1, 1), holds (isOp ["faq"])),
-  ((1, 2), holds fun node => (look "op" node).isSome && (look "units" node).isSome),
-  ((2, 1), holds (hasBound fun _ => true)),
-  ((2, 4), holds hasDefinitions),
-  ((2, 6), holds (isOp ["gamma", "loggamma", "erf", "erfc"])),
-  ((2, 7), holds (hasBound fun | .obj _ => true | _ => false)),
-  ((2, 8), holds fun node => (look "placeholder" node).isSome && (look "variables" node).isSome)]
+/-- The version that each construct needs which loading can bring into a document of an
+earlier version: what a mount brings in (`Esm.Validity.gates`), and the present name of the
+blocks of definitions (§9.6.5). -/
+def floors : List Esm.Validity.Gate :=
+  Esm.Validity.gates ++ [⟨(2, 4), "", Esm.Validity.firstPlace hasDefinitions⟩]
 
-def later (a b : Nat × Nat) : Nat × Nat := if a.1 < b.1 || (a.1 == b.1 && a.2 < b.2) then b else a
+/-- The later of two versions. -/
+def later (a b : Nat × Nat) : Nat × Nat := if Version.older a b then b else a
 
 /-- The version to declare: the document's own, or the highest floor of what it holds. -/
 def version (declared : Nat × Nat) (constructs : List ((Nat × Nat) × Bool)) : Nat × Nat :=
   constructs.foldl (fun version (floor, present) => if present then later version floor else version) declared
 
 theorem later_ge_left (a b : Nat × Nat) : a.1 < (later a b).1 ∨ (a.1 = (later a b).1 ∧ a.2 ≤ (later a b).2) := by
-  unfold later; split <;> simp_all; omega
+  unfold later Version.older; split <;> simp_all; omega
 
 theorem later_ge_right (a b : Nat × Nat) : b.1 < (later a b).1 ∨ (b.1 = (later a b).1 ∧ b.2 ≤ (later a b).2) := by
-  unfold later; split <;> simp_all; omega
+  unfold later Version.older; split <;> simp_all; omega
 
 /-- A version is at least another. -/
 def AtLeast (a b : Nat × Nat) : Prop := b.1 < a.1 ∨ (b.1 = a.1 ∧ b.2 ≤ a.2)
@@ -123,7 +99,7 @@ left as it is. -/
 def raiseVersion (document : Json) : Json :=
   match document, Version.declared document with
   | .obj entries, some declared =>
-    let raised := version declared (floors.map fun (floor, present) => (floor, present document))
+    let raised := version declared (floors.map fun floor => (floor.since, (floor.place document).isSome))
     if raised == declared then document
     else .obj (entries.map fun (key, value) =>
       (key, if key == "esm" then .str s!"{raised.1}.{raised.2}.0" else value))

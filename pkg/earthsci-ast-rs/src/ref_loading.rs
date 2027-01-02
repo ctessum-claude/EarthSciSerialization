@@ -2333,7 +2333,7 @@ mod tests {
     }
 
     /// Each file is held to its OWN declared `esm` version (esm-spec §4.7,
-    /// §4.8.5 item 6): a 1.0.0 document may mount a 1.2.0 leaf whose
+    /// §4.8.5): a 1.0.0 document may mount a 1.2.0 leaf whose
     /// expressions carry unit-bearing `const` nodes, and a 1.0.0 leaf that
     /// carries one is refused even when a 1.2.0 document mounts it.
     #[test]

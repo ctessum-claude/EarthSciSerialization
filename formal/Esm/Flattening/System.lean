@@ -27,7 +27,7 @@ def Assembly.paths (assembly : Assembly) : List String := assembly.components.ma
 
 /-- The reaction systems among them. -/
 def Assembly.reactionOwners (assembly : Assembly) : List String :=
-  (assembly.components.filter (·.payload.reactionParticipants.isSome)).map (·.owner)
+  (assembly.components.filter (·.payload.reaction)).map (·.owner)
 
 /-- The declared shape of `_var` in the component at `path`, lifted with the component. -/
 def Assembly.placeholder (assembly : Assembly) (path : String) : Option (List String) := do
@@ -53,16 +53,10 @@ def assemble (document : Json) : Except Failure Assembly := do
   let nameList := Esm.Flatten.qualifiedNames components
   let names := Std.HashSet.ofList nameList
   if names.size != nameList.length then throw (invalid "duplicate qualified variable name")
-  let time := (Esm.Document.independentVariable? document).getD "t"
-  -- §4.9.1.1: no declaration at any depth spells the independent variable or `_var`.
-  for component in components do
-    for (name, _) in component.decls do
-      if name == time || name == "_var" then
-        throw ⟨"reserved_variable_name", scopedName component.owner name⟩
-  let composed := (← readList document "coupling").filterMap fun entry =>
-    match get entry "type", get entry "systems" with
-    | some (.str "operator_compose"), some (.arr [.str a, .str b]) => some (a, b)
-    | _, _ => none
+  let time := Esm.Validity.timeName document
+  let scope := Esm.Validity.Scope.of document [document]
+  refuse (componentFindings scope)
+  let composed := Esm.Validity.composedPairs document
   let assembly : Assembly := { time, roots, components, names, composed, flat := { decls, equations := [] } }
   -- A reference may give the name of an instance before it is made (esm-spec §6.4).
   let paths := Std.HashSet.ofList assembly.paths
@@ -73,25 +67,23 @@ def assemble (document : Json) : Except Failure Assembly := do
   let decls ← decls.mapM fun var =>
     Variable.mapNames (qualify registry (Esm.Scoping.segments var.owner)) var
   let componentEquations ← components.mapM (readEquations registry)
-  checkReactionConflicts composed components componentEquations
   let equations := componentEquations.flatten
-  let parameterNames := Std.HashSet.ofList (Variable.keys (decls.filter Variable.isParameter))
-  for equation in equations do
-    if (definitionTarget equation).any parameterNames.contains then
-      throw ⟨"equation_defines_parameter", (definitionTarget equation).getD ""⟩
+  let conflicts := Esm.Validity.conflictingDerivatives scope <|
+    (components.zip componentEquations).flatMap fun (component, equations) =>
+      if component.payload.reaction then []
+      else (equations.filterMap (derivativeTarget ·.lhs)).map (component.owner, ·)
+  unless conflicts.isEmpty do
+    throw ⟨"conflicting_derivative", ", ".intercalate (Esm.Validity.sortedNames conflicts)⟩
   let events ← readEvents registry components
   let guesses ← components.mapM fun component => do
     let scope := qualify registry component.path
     component.payload.guesses.mapM fun (name, value) =>
       return (component.owner, scopedName component.owner name, ← mapExpr scope .value value)
   let indexSets := entries document "index_sets"
-  for component in components do
-    for axis in component.payload.placeholder.getD [] do
-      unless (indexSets.lookup axis).isSome do throw ⟨"undefined_index_set", s!"{component.owner}: {axis}"⟩
   let mounts := (components.map fun component => (component.owner, component.payload.liftOver)).filter
     (!·.2.isEmpty)
   let reactive (path : String) := components.any fun component =>
-    component.owner == path && component.payload.reactionParticipants.any (!·.isEmpty)
+    component.owner == path && component.payload.reacts
   let placeholders (path : String) := (components.find? (·.owner == path)).bind (·.payload.placeholder)
   let (decls, equations, guesses) ←
     LiftOver.lift indexSets mounts placeholders reactive decls equations events guesses.flatten

@@ -1034,7 +1034,8 @@ partial def sortEmitted : Json → Json
 
 private def projectDocument (document authored : Json) (mode : Projection)
     (transforms : List CouplingRewrite.Transform) (deferred : Std.HashSet Nat := {})
-    (keepDefinitions : Bool := false) : Except Failure (Json × List (Nat × Json)) := do
+    (keepDefinitions : Bool := false) :
+    Except Failure (Json × List (Nat × Json)) := do
   CouplingRewrite.checkTargets document transforms
   let mut rewritten : List (Nat × Json) := []
   let mut result := document
@@ -1079,12 +1080,12 @@ private def project (document authored : Json) (componentName : String) (mode : 
 /-- Read the ordered, normalized source shared by the loaders. -/
 def loadSource (file : System.FilePath) : IO (Except Failure Json) := do
   let input ← IO.FS.readFile file
-  return (OrderedJson.parse input).mapError (fun error => ⟨"invalid_document", error⟩) |>.map
-    Doc.loadSpelling
+  return (OrderedJson.parse input).mapError (fun error => ⟨"invalid_document", error⟩) >>= (SourceFile.accept · (root := true))
 
-def resolveSource (file : System.FilePath) (authored : Json) (keepMountedDefinitions : Bool := false) :
+def resolveSource (file : System.FilePath) (authored : Json) (keepMountedDefinitions : Bool := false)
+    (edge : Option (IO.Ref (List String)) := none) :
     IO (Except Failure Json) :=
-  SubsystemMounts.resolve file authored (some (lowerMounted keepMountedDefinitions))
+  SubsystemMounts.resolve file authored (some (lowerMounted keepMountedDefinitions)) (edge := edge)
 
 /-- Rewrite the deprecated `initialization_equations` (§11.4.4). -/
 private def migrate (document : Json) : Except Failure Json :=

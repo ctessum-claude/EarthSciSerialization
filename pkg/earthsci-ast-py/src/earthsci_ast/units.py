@@ -1118,7 +1118,7 @@ def first_op_with_units(view: Any) -> str | None:
 
 def reject_const_units_pre_v12(view: Any) -> None:
     """Reject declared ``units`` on any expression node in a document declaring
-    ``esm`` < 1.2.0 (esm-spec §4.8.5 item 6), naming the first offending node.
+    ``esm`` < 1.2.0 (esm-spec §4.8.5), naming the first offending node.
     Runs on the raw JSON before schema validation, like the ``solver`` gate."""
     if not isinstance(view, dict):
         return

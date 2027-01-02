@@ -2,6 +2,7 @@ import Adapter.OrderedJson
 import Esm.Document.Version
 import Adapter.LibraryPath
 import Adapter.LibraryEnums
+import Adapter.SourceFile
 import Esm.Rewrite.BodyGraph
 import Esm.Rewrite.Imports
 import Esm.Rewrite.Metaparameters
@@ -82,9 +83,8 @@ private def checkVersion (document : Json) (source : FilePath) : Except Failure 
 private def readDocument (source : FilePath) : IO (Except Failure Json) := do
   try
     let input ← IO.FS.readFile source
-    return (OrderedJson.parse input).map
-      Doc.loadSpelling
-      |>.mapError fun error => ⟨"operator_import_unresolved", s!"{source}: {error}"⟩
+    return ((SourceFile.parse source input).mapError fun error =>
+      ⟨"operator_import_unresolved", s!"{source}: {error}"⟩) >>= SourceFile.accept
   catch error =>
     return .error ⟨"operator_import_unresolved", s!"{source}: {error}"⟩
 
@@ -260,13 +260,15 @@ private def resolveRoot (source : FilePath) (document : Json)
     resolved := replaceComponent resolved path component
   let withExports := updateEntries (updateEntries resolved "index_sets" globalExports.axes)
     "metaparameters" globalExports.metaparameters
-  let (closed, bindings) ← liftMeta (Metaparameters.close withExports overrides
+  let declared := overrides.filter fun (name, _) => (globalExports.metaparameters.lookup name).isSome
+  let (closed, bindings) ← liftMeta (Metaparameters.close withExports declared
     (deferredBindings := globalExports.deferredBindings) (deferAxisSizes := deferAxisSizes))
   return (Metaparameters.clearDeferred closed, bindings)
 
 /-- Resolve one file's imports, including imports on its authored inline
 subsystems. References are left to the mount stage, which needs the closed
-metaparameter values when interpreting the next edge. -/
+metaparameter values when interpreting the next edge. An override of a name that the file
+does not declare is left to the caller, which finds it absent from the values returned. -/
 def resolveScope (source : FilePath) (document : Json)
     (overrides : Metaparameters.Bindings := []) (deferAxisSizes : Bool := false) :
     IO (Except Failure (Json × Metaparameters.Bindings)) :=

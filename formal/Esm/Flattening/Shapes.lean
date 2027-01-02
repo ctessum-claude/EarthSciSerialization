@@ -23,9 +23,6 @@ structure System where
   (§9.6.11). The pointwise lift does not: its expansion holds none. -/
   unread : Bool := false
 
-/-- The value-position arguments of a definition's expansion. -/
-def valueArguments (tree : Json) : List Json := Esm.Rewrite.applicationArguments tree "read"
-
 /-- An ordered list of index sets, empty for a scalar; `none` is *undecided*. -/
 abbrev Axes := Option (List String)
 
@@ -59,7 +56,7 @@ private partial def nameAxes (system : System) (name : String) : StateM Known Ax
 
 /-- The value axes of `tree` under the loop symbols `bound`. -/
 partial def axes (system : System) (bound : List String) (tree : Json) : StateM Known Axes := do
-  let read := if system.applications then valueArguments tree else []
+  let read := if system.applications then Esm.Rewrite.valueArguments tree else []
   if read.isEmpty then nodeAxes system bound tree
   else return union ((← nodeAxes system bound tree) :: (← read.mapM (axes system bound)))
 
@@ -89,7 +86,7 @@ private partial def nodeAxes (system : System) (bound : List String) (tree : Jso
       | "index", _ :: subscripts => do
         let subscripts ← subscripts.mapM (axes system inner)
         return if subscripts.all (· == some []) then some [] else none
-      | "D", _ => if Tendencies.isTimeDerivative tree then args.mapM (axes system inner) else return none
+      | "D", _ => if Esm.Scoping.isTimeDerivative tree then args.mapM (axes system inner) else return none
       | "broadcast", _ => args.mapM (axes system inner)
       | _, _ => if structural.contains op then return none else args.mapM (axes system inner)
     return union operands
@@ -109,7 +106,7 @@ the application is then elementwise (§9.6.11). -/
 def isElementwise (system : System) (bound : List String) (tree : Json) :
     StateT Known (Except Failure) Bool := do
   let mut elementwise := false
-  for argument in valueArguments tree do
+  for argument in Esm.Rewrite.valueArguments tree do
     let (answer, known) := (axes system bound argument).run (← getThe Known)
     set known
     match answer with

@@ -28,8 +28,7 @@ private def save (file : System.FilePath) : IO (Except Failure Json) := do
   let resolved ← Rewrite.resolveSource file authored
   pure do
     let resolved ← resolved
-    let components := ["models", "reaction_systems"].flatMap (Esm.Rewrite.Imports.entries resolved)
-    if components.any fun (_, component) => Esm.Document.Version.hasField "lift_over" component then
+    if SubsystemMounts.isLifted resolved then
       throw ⟨"unsupported_construct", "saving a component that lift_over mounts"⟩
     Rewrite.emittedProjection (← Rewrite.loadRewrites resolved) authored
 

@@ -1,8 +1,8 @@
+import Esm.Validity.Declarations
+import Adapter.SourceFile
+import Esm.Document.DataLocation
 import Adapter.OperatorImports
 import Adapter.CouplingRewrite
-import Esm.Document.Source.MarkdownDoc
-import Esm.Document.Source.TypstDoc
-import Esm.Document.Version
 import Esm.Flattening.LiftOver
 
 /-! Local subsystem mounts (esm-spec §4.7 and §9.7.10). Close and lower each
@@ -24,6 +24,9 @@ abbrev LowerMounted := (resolved authored : Json) → List CouplingRewrite.Trans
 private structure LoaderState where
   visited : List ScopePath := []
   expectedTargets : List ScopePath := []
+  /-- The metaparameters that a document below the present edge declares and a binding of
+  the edge has closed. -/
+  closedNames : List String := []
 
 private abbrev Loader := StateT LoaderState (ExceptT Failure IO)
 
@@ -107,58 +110,21 @@ private def resolveRef (source : Source) (ref : String) : Loader Source := do
   let canonical ← liftResult (← canonicalPath path)
   return ⟨canonical, if ref.startsWith "esm:" then ref else canonical.toString⟩
 
-private def required (value : Option Json) (detail : String) : Except String Json :=
-  match value with
-  | some value => .ok value
-  | none => .error detail
-
-/-- §4.9.1.4: models and reaction systems share one top-level namespace. -/
-def checkComponentKeys (document : Json) : Except Failure Unit := do
-  -- §4.9.1.5 (Q-133): the independent variable is an identifier with no `.`.
-  if let some time := get document "domain" >>= (get · "independent_variable") >>= string? then
-    if time.contains '.' then throw ⟨"dotted_independent_variable", "/domain/independent_variable"⟩
-  let models := entries document "models"
-  if let some (name, _) := (entries document "reaction_systems").find?
-      (fun (name, _) => models.any (·.1 == name)) then
-    let token := (name.replace "~" "~0").replace "/" "~1"
-    throw ⟨"duplicate_component_key", s!"/reaction_systems/{token}"⟩
-
-/-- §4.9.1.3 (Q-124) and §4.9.1.6: a key that scoped references walk never
-contains `.` and is never empty. -/
-def checkWalkedKeys (path field : String) (decls : Entries) : Except Failure Unit := do
-  if decls.any (fun (key, _) => key.isEmpty) then
-    throw ⟨"empty_declaration_key", s!"{path}/{field}/"⟩
-  if let some (key, _) := decls.find? (fun (key, _) => key.contains '.') then
-    throw ⟨"dotted_declaration_key", s!"{path}/{field}/{key}"⟩
-
-private partial def checkDottedKeysIn (path : String) (node : Json) : Except Failure Unit := do
-  for field in ["variables", "species", "parameters"] do
-    checkWalkedKeys path field (entries node field)
-  let subsystems := entries node "subsystems"
-  checkWalkedKeys path "subsystems" subsystems
-  for (name, child) in subsystems do
-    checkDottedKeysIn s!"{path}.{name}" child
-
-/-- Check the authored keys before coupling injection paths are split on dots.
-Flattening checks map shapes on the resolved document. -/
-def checkDottedDeclarationKeys (document : Json) : Except Failure Unit := do
-  for field in ["models", "reaction_systems", "coupling_roles"] do
-    checkWalkedKeys "" field (entries document field)
-  for (name, node) in CouplingRewrite.components document do
-    checkDottedKeysIn name node
+/-- The rules about names that hold before a reference is resolved
+(`Esm.Validity.nameFindings`, esm-spec §4.9.1). -/
+def checkNames (document : Json) : Except Failure Unit :=
+  match Esm.Validity.nameFindings document with
+  | finding :: _ => throw ⟨finding.code, Esm.Validity.pointer finding.path⟩
+  | [] => return ()
 
 private def readDocument (source : Source) : IO (Except Failure Json) := do
   try
     let input ← IO.FS.readFile source.path
-    let parsed := match source.path.extension with
-      | some "md" => required (Esm.Document.Source.Md.parseMd input) "invalid ESM Markdown"
-      | some "typ" => required (Esm.Document.Source.Typ.parseTyp input) "invalid ESM Typst"
-      | _ => OrderedJson.parse input
+    let parsed := SourceFile.parse source.path input
     return do
       let raw ← parsed.mapError (fun error => readError s!"{source.path}: {error}")
-      checkComponentKeys raw
-      checkDottedDeclarationKeys raw
-      pure (Doc.loadSpelling raw)
+      checkNames raw
+      SourceFile.accept raw
   catch error => return .error (readError s!"{source.path}: {error}")
 
 private def selectComponent (source : Source) (document edge : Json) (expected : Option Kind) :
@@ -397,6 +363,26 @@ private def anchorSource (directory : FilePath) (entry : Json) : Except Failure 
     source := set source "mirrors" (.arr (← mirrors.mapM (anchorLocation directory)))
   return set entry "source" source
 
+/-- Put the `url_substitutions` of an edge into the data sources of the document it
+mounts. `directory` is that of the mounting document. -/
+private def substituteSources (directory : FilePath) (edge : Json) (sources : Entries) :
+    Except Failure Entries := do
+  let values ← Esm.Document.DataLocation.readSubstitutions edge sources
+  if values.isEmpty then return sources
+  let anchor (value : String) : Except Failure String := do
+    return ((string? (← anchorLocation directory (.str value))).getD value)
+  let place (location : Json) : Except Failure Json := match location with
+    | .str text => (Esm.Document.DataLocation.bind anchor values text).map .str
+    | other => .ok other
+  sources.mapM fun (name, entry) => do
+    let some source := get entry "source" | return (name, entry)
+    let mut source := source
+    if let some template := get source "url_template" then
+      source := set source "url_template" (← place template)
+    if let some (.arr mirrors) := get source "mirrors" then
+      source := set source "mirrors" (.arr (← mirrors.mapM place))
+    return (name, set entry "source" source)
+
 private structure DataSources where
   authored : Entries
   mounted : List (String × (Json × String)) := []
@@ -455,11 +441,17 @@ private partial def carryPrecision (kind : Kind) (name : String) (enclosing : Op
 private structure Context where
   lowerMounted : Option LowerMounted
   additions : Additions
+  /-- Where the mount edge of the loaded document that is being read is recorded, as the
+  path of its component. -/
+  edge : Option (IO.Ref (List String)) := none
 
 private structure Environment where
   source : Source
   stack : List String
   values : Metaparameters.Bindings
+  /-- The bindings of the edge above that this document does not declare. They go on to
+  the documents it mounts (§4.7, "Bindings reach through an assembly"). -/
+  forwarded : Metaparameters.Bindings
   precision : Option Json
   enums : Json
   inheritedAxes : Entries
@@ -469,8 +461,6 @@ mutual
 private partial def loadScope (context : Context) (source : Source) (stack : List String)
     (authored : Json) (target : Option Target) (overrides : Metaparameters.Bindings)
     (parentPrecision : Option Json) : Loader FileScope := do
-  if Esm.Document.Version.placeholderTooOld authored then
-    liftResult (.error ⟨"placeholder_version_too_old", s!"{source.path}: placeholder arrives at esm 2.8.0"⟩)
   let (authoredAdditions, original) ← liftResult (CouplingRewrite.collect source.path authored)
   let rebased := match target with
     | none => authoredAdditions
@@ -491,11 +481,13 @@ private partial def loadScope (context : Context) (source : Source) (stack : Lis
         (scopeFor context.additions target kind name) node))
     prepared := updateEntries prepared key components
   let (closed, values) ← liftResult (← OperatorImports.resolveScope source.path prepared overrides (deferAxisSizes := true))
+  let (declared, forwarded) := overrides.partition fun (name, _) => (values.lookup name).isSome
+  modify fun state => { state with closedNames := declared.map Prod.fst ++ state.closedNames }
   let ownAxes := (entries closed "index_sets").map Prod.fst
   let precision := (declaredPrecision closed).orElse fun _ => parentPrecision
   let inheritedAxes := target.map (·.inheritedAxes) |>.getD []
   let env : Environment :=
-    ⟨source, source.identity :: stack, values, precision, (get closed "enums").getD .null, inheritedAxes⟩
+    ⟨source, source.identity :: stack, values, forwarded, precision, (get closed "enums").getD .null, inheritedAxes⟩
   -- File-local coupling indices precede the caller's indices in this scope.
   -- The offset is undone when the caller's lowered roots leave the mount.
   let localCount := match get closed "coupling" with
@@ -554,9 +546,11 @@ private partial def loadNode (context : Context) (env : Environment) (scope : Co
   if let some path := scope.path then
     modify fun state => { state with visited := path :: state.visited }
   if let some ref := get node "ref" then
+    let recordEdge (path : List String) : Loader Unit := do
+      if let some cell := context.edge then
+        if env.stack.length ≤ 1 then (cell.set path : IO Unit)
+    recordEdge scope.localPath
     let .str ref := ref | throw (readError s!"{name}: ref must be a string")
-    if (get node "url_substitutions").isSome then
-      throw (readError s!"{name}: url_substitutions are unavailable in the rewrite adapter")
     let source ← resolveRef env.source ref
     if env.stack.contains source.identity then
       throw (readError (" → ".intercalate (env.stack.reverse ++ [source.identity])))
@@ -564,6 +558,8 @@ private partial def loadNode (context : Context) (env : Environment) (scope : Co
     let (kind, targetName) ← selectComponent source authored node expected
     let explicit ← liftResult (imports node >>= List.mapM (anchorImport env.source))
     let values ← liftMeta (Metaparameters.edgeBindings node (env.values.map Prod.fst) env.values (strict := true))
+    let bound := values.map Prod.fst
+    let values := values ++ env.forwarded.filter fun (name, _) => !bound.contains name
     let renames ← liftResult (readRenames node)
     -- Interpret an ancestor rule at this leaf using the leaf's spelling for
     -- renamed axes. The outgoing component is rewritten in the opposite direction.
@@ -583,7 +579,13 @@ private partial def loadNode (context : Context) (env : Environment) (scope : Co
       return {t with target, body}
     let target : Target := ⟨kind, targetName, scope.path, explicit, scope.ownInjection,
       inheritedRules, inheritedAxes, transforms⟩
+    let closedBefore := (← getThe LoaderState).closedNames
+    modify fun state => { state with closedNames := [] }
     let mounted ← loadScope context source env.stack authored (some target) values env.precision
+    let closedBelow := (← getThe LoaderState).closedNames
+    if let some unknown := bound.find? (!closedBelow.contains ·) then
+      throw ⟨"operator_import_unknown_name", unknown⟩
+    modify fun state => { state with closedNames := closedBelow ++ closedBefore }
     let some component := (entries mounted.document (sectionName kind)).lookup targetName
       | throw (readError s!"{source.path}: lowering lost {targetName}")
     let incoming := entries mounted.document "index_sets"
@@ -596,7 +598,9 @@ private partial def loadNode (context : Context) (env : Environment) (scope : Co
       let original := renameKey incomingNames key
       let owner := (mounted.axisOwners.lookup original).getD ⟨source.path.toString, none⟩
       {owner with edge := owner.edge.orElse fun _ => some axisEdge}
-    let sources ← liftResult (registries.sources.merge edge (entries mounted.document "data_sources"))
+    let sources ← liftResult do
+      registries.sources.merge edge
+        (← substituteSources (env.source.path.parent.getD ".") node (entries mounted.document "data_sources"))
     let component := if renames.isEmpty then component else renameComponent renames component
     let component ← match declaredPrecision authored with
       | some precision =>
@@ -612,6 +616,7 @@ private partial def loadNode (context : Context) (env : Environment) (scope : Co
         pure (set component LiftOver.field (.arr (axes.map .str)))
     let transforms := if renames.isEmpty then mounted.transforms
       else mounted.transforms.map fun (index, body) => (index, renameExpressionAxes renames body)
+    recordEdge []
     return (component, ⟨axes, sources⟩, transforms)
   let own := entries node "operators"
   let transferable := withSurrounding own scope.inheritedRules
@@ -634,17 +639,25 @@ private partial def loadNode (context : Context) (env : Environment) (scope : Co
 
 end
 
+/-- Whether some component of a resolved document is lifted by its mount. Flattening lifts
+it (`Esm.Flattening.LiftOver`), so what reads the document before that sees its declared
+axes only. -/
+def isLifted (resolved : Json) : Bool :=
+  (Esm.Validity.components resolved).any fun component => (get component.node LiftOver.field).isSome
+
 /-- Load local mount edges and their operator imports. The optional hook lowers
 each external file and the coupling roots it receives in its lexical
-vocabulary before splicing a selected component. -/
+vocabulary before splicing a selected component. When a mount fails, `edge` holds the component of
+this document that mounts it. -/
 def resolve (source : FilePath) (document : Json) (lowerMounted : Option LowerMounted := none)
-    (additions : Additions := []) : IO (Except Failure Json) := do
-  if let .error error := checkComponentKeys document *> checkDottedDeclarationKeys document then
+    (additions : Additions := []) (edge : Option (IO.Ref (List String)) := none) :
+    IO (Except Failure Json) := do
+  if let .error error := checkNames document then
     return .error error
   let path ← try IO.FS.realPath source
     catch error => return .error (readError s!"{source}: {error}")
   let action : Loader Json := do
-    let resolved ← loadScope ⟨lowerMounted, additions⟩ ⟨path, path.toString⟩ []
+    let resolved ← loadScope ⟨lowerMounted, additions, edge⟩ ⟨path, path.toString⟩ []
       document none [] (rootPrecision document)
     let state ← getThe LoaderState
     for target in state.expectedTargets do

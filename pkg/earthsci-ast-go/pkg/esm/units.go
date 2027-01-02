@@ -2272,7 +2272,7 @@ func faqUnit(node ExprNode, body *Unit) *Unit {
 }
 
 // rejectConstUnitsPreV12 rejects declared `units` on any expression node in a
-// document declaring esm < 1.2.0 (esm-spec §4.8.5 item 6), naming the first
+// document declaring esm < 1.2.0 (esm-spec §4.8.5), naming the first
 // offending node. It runs on the raw JSON before schema validation, like
 // RejectSolverPreV11.
 func rejectConstUnitsPreV12(view map[string]any) error {

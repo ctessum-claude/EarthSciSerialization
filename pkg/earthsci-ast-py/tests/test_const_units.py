@@ -57,7 +57,7 @@ def test_unresolvable_const_units_are_listed():
 
 
 def test_unresolvable_const_units_in_a_called_template_body_are_reported():
-    """A call has the unit of its expansion (esm-spec §4.8.5 item 5), so an
+    """A call has the unit of its expansion (esm-spec §4.8.5), so an
     unresolvable declared unit in the called body is ``unit_parse_error`` at the
     calling equation's field, as the other four bindings report it."""
     doc = {

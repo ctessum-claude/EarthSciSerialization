@@ -17,23 +17,12 @@ def declared (document : Json) : Option (Nat × Nat) :=
     | _ => none
   | _ => none
 
+/-- Whether version `a` comes before version `b`. -/
+def older (a b : Nat × Nat) : Bool := a.1 < b.1 || (a.1 == b.1 && a.2 < b.2)
+
 /-- Whether the document declares a version earlier than `major.minor`. One that declares
 none, or none that can be read, does not. -/
 def isBefore (major minor : Nat) (document : Json) : Bool :=
-  (declared document).any fun (a, b) => a < major || (a == major && b < minor)
-
-/-- Whether a model, or an inline subsystem of it, has the field. A mount's own fields are
-in another file. -/
-partial def hasField (key : String) (model : Json) : Bool :=
-  (look "ref" model).isNone && ((look key model).isSome ||
-    match look "subsystems" model with
-    | some (.obj children) => children.any (hasField key ·.2)
-    | _ => false)
-
-/-- esm-spec §6.4: a model's `placeholder` arrives at 2.8.0. -/
-def placeholderTooOld (document : Json) : Bool :=
-  isBefore 2 8 document && match look "models" document with
-    | some (.obj models) => models.any (hasField "placeholder" ·.2)
-    | _ => false
+  (declared document).any (older · (major, minor))
 
 end Esm.Document.Version

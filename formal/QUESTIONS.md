@@ -1118,7 +1118,7 @@ with a pending question among its own clauses.
 - Found by: modelling array flattening (issue #573)
 - Problem: "Conflict detection" refuses any document in which a species is both the left-hand side of an explicit `D(X, t)` in a model and a participant of a reaction. `tests/valid/advection_reaction_loaded_ic_bc.esm` writes `D(Chemistry.O3) ~ …` in `Advection` and composes `Chemistry` with `Advection` by `operator_compose`, and the flatten corpus pins it as flattening to the sum. `tests/conformance/scaling/fixtures/chemistry_grid/` does the same.
 - Readings: (a) literal: such documents are refused, and the fixtures are wrong; (b) an equation whose component an `operator_compose` composes with the species' reaction system is exempt, because the composition sums the two and nothing is shadowed.
-- Recommendation: (b), with a sentence in §4.7.5. The Lean adapter takes (b) because the fixtures support it (`checkReactionConflicts`); without the entry the refusal stands.
+- Recommendation: (b), with a sentence in §4.7.5. The Lean adapter takes (b) because the fixtures support it (`Esm.Validity.conflictingDerivatives`); without the entry the refusal stands.
 - Ruling: Editorial (2026-12-22): reading (b), settled from the fixtures. DONE: §4.7.5 exempts a species when one `operator_compose` entry names both the component of the explicit equation and the species' reaction system, the condition under which all five bindings and Lean flatten the document. Julia's check, which exempted any species whose reaction system some `operator_compose` named, now applies the same condition, and `validate` reports the conflict in every binding (`tests/invalid/conflicting_derivative*.esm`).
 
 ## Q-160 esm-spec.md §4.3.1.1: does the 64-bit limit apply inside one node of the coefficient walk?
@@ -1346,7 +1346,7 @@ with a pending question among its own clauses.
 - Problem: The prose grammar had `exponent := … | '(' '-'? integer '/' '-'? integer ')'` and said that a parser resolves exactly the strings the grammar derives. It derives `m^(1/0)`, which denotes no unit.
 - What the bindings do: Rust and Go refuse it, as Lean does (`zero denominator in a rational exponent`). Python's `parse_unit` raises a bare `ZeroDivisionError` instead of a unit error. Julia and TypeScript were not run.
 - Readings: (a) refused with `unit_parse_error`; (b) the second integer is meant to be nonzero, which is the same thing.
-- Recommendation: (a), and then the sentence in §4.8.2 that points here goes.
+- Settled: (a), 2027-01-02. No ruling is needed, because both readings refuse the string with `unit_parse_error`, as `Esm.Units.parse` does. The pointer to this question in §4.8.2 is gone. Python's `ZeroDivisionError` is a bug of that binding.
 
 ## Q-188 esm-spec.md §4.9.2: may `operator_compose` name a nested system?
 - Clauses: `spec.4.9.2.scoped-ref-arbitrary-depth`
@@ -1356,6 +1356,66 @@ with a pending question among its own clauses.
 - What the bindings do: Python accepts such an entry and then ignores it, without a warning. Rust looks the system up among the top-level components only. Go, Julia and TypeScript were not run.
 - Readings: (a) as the prose says, and the Lean flattener is to be extended; (b) `operator_compose` takes top-level systems only, and the prose is to be narrowed.
 - Settled 2027-01-02, without a ruling: the prose holds, which is reading (a). `Esm.Flattening.CouplingEntry` and `applyCompose` take a system at any depth, and a path that names none is `unresolved_scoped_ref`. Checked by `check_nested_systems` in `scripts/run-lean-flatten-conformance.py`. The bindings are still to be fixed.
+
+## Q-190 esm-spec.md §4.6, §4.9.5: does a bare name find a declaration of another component?
+- Clauses: `spec.4.9.5.resolve-every-expression`
+- Phase: 5
+- Found by: comparing `esm-lean validate` with the bindings on every document of `tests/`
+- Problem: §4.6 says that a bare name is the component's own, so a bare name that only another component declares is `undefined_variable`. `tests/end_to_end/land_atmosphere_hydrology.esm` (`incoming_radiation` and `water_stress_factor` in `SurfaceEnergyBalance`) and `tests/coupling/operator_compose_resolution_fixtures.esm` (`O3` in `DepositionSystem`) read such names, and no check refuses them.
+- What the bindings do: Python, Go, TypeScript and Rust report nothing in either document. Python resolves the names of a top-level model against the declarations of all components. TypeScript even gives `O3` the unit that the other component declares. Julia was not run.
+- Readings: (a) as §4.6 says, and the two documents are to be corrected and the bindings fixed; (b) a bare name of a coupled model may name a variable of another component, and §4.6 is to say which one.
+- Model: (a). `Esm.Validity.nameFindingsAt` reports both documents.
+- Recommendation: (a). With (b), a typo can silently read a variable of an unrelated component.
+
+## Q-191 esm-spec.md §4.3.2, §4.9.5: is an unbound plain subscript on a right-hand side an undeclared name?
+- Clauses: `spec.4.9.5.resolve-every-expression`
+- Phase: 5
+- Found by: the same comparison
+- Problem: The `i` of `d ~ index(f(c), i)` is bound by no `faq`. §4.9.5 makes an undeclared free name `undefined_variable`. §4.3.2 frees such a name only when it also occurs inside the `values` of an operator's `makearray`. The documents `fixture`, `emitted` and `expanded` of `tests/conformance/expression_templates/rewrite_in_template_body/` write this equation and are expected to load. On a left-hand side the same subscript is `unbound_index_symbol`.
+- What the bindings do: Python, Go, TypeScript and Rust accept the three documents. They also report nothing for the right-hand `i` of `tests/invalid/unbound_index_symbol.esm`. Julia was not run.
+- Readings: (a) it is `undefined_variable`, and the three documents are to write their equations with a `faq`; (b) it is a loop symbol of the equation, and the specification is to say so.
+- Model: (a). `tests/conformance/refused_documents.json` records the three documents.
+- Recommendation: (a). Nothing says what range the symbol would have.
+
+## Q-192 esm-spec.md §4.8.4, §4.8.6: is the time derivative of an array compared with its right-hand side?
+- Clauses: `spec.4.8.3.agreement-dimension-and-scale`
+- Phase: 2
+- Found by: the golden warnings of `tests/conformance/dimensionless_literal/`
+- Problem: The two sides of `D(x) ~ …` are compared up to a unit of time. §4.8.6 says this of a left-hand side that "is `D(x)`". An array equation writes `faq{i}(D(index(x, i)))`, whose body is a derivative but whose left-hand side is not, so nothing compares its sides, and a wrong unit there is not found.
+- What the bindings do: the golden warnings hold for a comparison that skips the array form. With the comparison made there too, `tests/valid/faq/cumulative_prefix_reduction.esm` would warn.
+- Readings: (a) skipped, as the text says; (b) compared like the scalar form.
+- Model: (a) (`Esm.Validity.equationAgrees`).
+- Recommendation: (b). It is the ordinary spelling of an array tendency. It would change one golden warning.
+
+## Q-193 esm-spec.md §4.8.3: may a checker judge the value of a numeric literal?
+- Clauses: `spec.4.8.3.agreement-dimension-and-scale`
+- Phase: 2
+- Found by: comparing `esm-lean validate` with `tests/invalid/expected_errors.json`
+- Problem: §4.8.3 said that the numeric value of a literal is not checked, and that a product with a bare literal is undeterminable. Two invalid documents pin the opposite. `units_conversion_factor_error.esm` expects `unit_inconsistency` for `converted_pressure [Pa] ~ 50000 * p_atm [atm]`, because the factor is not 101325. `units_nested_subsystem.esm` expects it for the same form (`p_pa`) and for a parameter named `R` whose declared unit is not that of the gas constant. No text states either rule.
+- What the bindings do: Python, Go, TypeScript and Rust make both checks. Julia was not run.
+- Readings: (a) neither rule is part of the format, and the pins are to go; (b) both are, and the specification is to state them: which products, which tolerance, which names.
+- Model: (a). Lean does not own these two documents.
+- Recommendation: (a). Once a bare literal is a pure number (§4.8.6) the first document is a scale mismatch by the ordinary rule, and a constant is recognised by its unit, not by its name.
+
+## Q-194 CONFORMANCE_SPEC.md §5.5.8, §5.3: when may the right key of a join name nothing?
+- Clauses: `conf.5.5.8.key-column-polymorphic`
+- Phase: 3
+- Found by: refusing the documents of `tests/conformance/build_refusals/` in Lean
+- Problem: A join key that names nothing is a build error, "with one exception preserved from §5.3: a RIGHT key resolving to nothing, where the pair is the degenerate positional case and the factors already combine on the shared symbol". The text does not say how to recognise that case. `join_key_names_nothing.esm` has a right key that names nothing, and MUST be refused.
+- What the bindings do: Julia refuses the document with `E_TREEWALK_JOIN_UNKNOWN_KEY`. Python refuses it without a code. Rust drops the clause and gives a value.
+- Readings: (a) the exception holds only in a node with one range, where there is no second loop to couple; (b) there is no exception.
+- Model: (a) (`Esm.Validity.pairFaults`).
+- Recommendation: (b), unless a document in use needs the exception. None under `tests/` or `lib/` does.
+
+## Q-195 esm-spec.md §11.4.3, §4.3.4: may a whole initial value have fewer axes than its state?
+- Clauses: `spec.4.3.4.whole-rhs-broadcasts-by-position`
+- Phase: 5
+- Found by: random documents, comparing `esm-lean validate` with the bindings
+- Problem: §4.3.4 pads the trailing axes that an array without index sets lacks, so `w ~ reshape(c, [5])` with `w` of 5 by 2 cells repeats each value along the second axis. For a whole initial value the same paragraph says that it "sets only the cells it covers, §11.4.3". The text does not say whether `ic(w) ~ reshape(c, [5])` is padded, covers part of `w`, or is an error.
+- What the bindings do: none reports it in validation. Python and Rust refuse it when they evaluate ("ndim=1, which does not match the 2-D lifted target grid"), without `array_shape_mismatch`. Python accepts `reshape(c, [5, 1])` and repeats it. Julia was not run.
+- Readings: (a) refused with `array_shape_mismatch`; (b) padded, as for a definition.
+- Model: (a) (`Esm.Validity.startsInside`), which agrees with the refusals of Python and Rust.
+- Recommendation: (b), for one rule in both places.
 
 ## Q-200 esm-spec.md §5.6, esm-libraries-spec.md §4.7.5: does a coupling entry of type `event` put an event into the flattened system?
 - Clauses: none

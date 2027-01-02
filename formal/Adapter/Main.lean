@@ -9,6 +9,7 @@ import Adapter.Rewrite
 import Adapter.Conservation
 import Adapter.Flatten
 import Adapter.Save
+import Adapter.Validate
 
 /-! The `esm-lean` adapter: `esm-lean <mode> <args>…`. Each mode reads the same
 fixture files the binding adapters read and prints the same result JSON. -/
@@ -22,6 +23,7 @@ def usage : String :=
   "  certify conservation <document.esm> [component] resolve local mounts and compute exact reaction conservation laws\n" ++
   "  flatten <document.esm>       flatten a document\n" ++
   "  save <document.esm>          print the document a binding writes after loading it\n" ++
+  "  validate <document.esm> … | -  report every error of each document (- reads the paths from stdin)\n" ++
   "  static-assertions <doc.esm> <model> evaluate requested static assertions (JSON on stdin)\n" ++
   "  static-assertions-jsonl <model> evaluate static assertions for a stream of ESM documents\n" ++
   "  recurrences                report the recurrences of the ESM documents in a JSON array on stdin\n" ++
@@ -44,6 +46,12 @@ def main (args : List String) : IO UInt32 := do
   | "certify" :: "conservation" :: rest => Adapter.Conservation.main rest
   | "flatten" :: rest => Adapter.Flatten.main rest
   | "save" :: rest => Adapter.Save.main rest
+  | "validate" :: rest => Adapter.Validate.main rest
+  | ["static-assertions", path, model] => do
+    if let some fault ← Adapter.Validate.buildFault path then
+      IO.eprintln s!"{fault.code}: {Esm.Validity.pointer fault.path}"
+      return 1
+    Adapter.Static.main [path, model]
   | "static-assertions" :: rest => Adapter.Static.main rest
   | "static-assertions-jsonl" :: rest => Adapter.Static.batch rest
   | "recurrences" :: rest => Adapter.Static.recurrences rest

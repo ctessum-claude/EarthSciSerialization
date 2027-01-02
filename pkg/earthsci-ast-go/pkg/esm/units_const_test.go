@@ -35,7 +35,7 @@ func TestConstWithDeclaredUnitsHasThatUnit(t *testing.T) {
 }
 
 // TestConstUnitsAreGatedAt120 rejects declared units on an expression node in a
-// document declaring esm < 1.2.0, naming the node (esm-spec §4.8.5 item 6).
+// document declaring esm < 1.2.0, naming the node (esm-spec §4.8.5).
 func TestConstUnitsAreGatedAt120(t *testing.T) {
 	doc := func(esm string) map[string]any {
 		return map[string]any{

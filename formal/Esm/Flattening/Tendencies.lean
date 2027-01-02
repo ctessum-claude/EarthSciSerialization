@@ -1,5 +1,5 @@
 import Esm.Document.Render
-import Esm.Rewrite.Imports
+import Esm.Scoping.Expressions
 
 /-! Resolve structural time derivatives after coupling (esm-spec §4.2). -/
 
@@ -7,6 +7,7 @@ namespace Esm.Flattening.Tendencies
 
 open Esm.Document (Json)
 open Esm.Rewrite.Imports (Entries get string?)
+open Esm.Scoping (isTimeDerivative)
 
 structure System where
   tendencies : Entries
@@ -49,10 +50,6 @@ private def difference (a b : Json) : Json :=
 
 private def quotient (a b : Json) : Json :=
   if isZero a then zero else op "/" [a, b]
-
-def isTimeDerivative (expr : Json) : Bool :=
-  (get expr "op" >>= string?) == some "D" &&
-    ((get expr "wrt" >>= string?).getD "t") == "t"
 
 mutual
 

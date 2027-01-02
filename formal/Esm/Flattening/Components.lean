@@ -1,6 +1,6 @@
 import Esm.Flattening.Expressions
 import Esm.Flattening.Reactions
-import Esm.Events.Affects
+import Esm.Validity.Reactions
 
 /-! The components of a document, with the declarations and equations each contributes (esm-libraries-spec §4.7.5 step 1). -/
 
@@ -12,7 +12,9 @@ open Esm.Rewrite.Imports (Entries Failure entries get remove set string?)
 /-- What the namespacing model carries opaquely for each component. -/
 structure Payload where
   equations : List Json
-  reactionParticipants : Option (List String)
+  /-- Whether the component is a reaction system, and whether it has reactions. -/
+  reaction : Bool
+  reacts : Bool := false
   continuous : List Json := []
   discrete : List Json := []
   /-- Starting points of the solve of the initialization system (esm-spec §11.4.3). -/
@@ -28,55 +30,13 @@ abbrev Component := Esm.Flatten.Component Json Payload
 /-- The component's dotted path, the scope its references are read in. -/
 def Component.owner (component : Component) : String := Esm.Scoping.dotted component.path
 
-/-- The declaration an event affect's left-hand side names in `node`: a local
-name, or a dotted path through its `subsystems`. -/
-partial def affectKind (node : Json) (name : String) : Option Esm.Events.Kind :=
-  match name.splitOn "." with
-  | [local_] =>
-    let declared (field : String) := (get node field >>= (get · local_))
-    if (declared "species").isSome then some .unknown
-    else if (declared "parameters").isSome then some .parameter
-    else match declared "variables" >>= (get · "type") >>= string? with
-      | some "parameter" => some .parameter
-      | some _ => some .unknown
-      | none => none
-  | child :: rest => (get node "subsystems" >>= (get · child)).bind fun child =>
-      affectKind child (".".intercalate rest)
-  | [] => none
-
-/-- §5.3: every event affect writes an unknown (`Esm.Events.checkAffects`). -/
-def checkEventAffects (path : String) (node : Json) : Except Failure Unit := do
-  for field in ["continuous_events", "discrete_events"] do
-    for (event, index) in (← readList node field).zipIdx do
-      let mut targets : List String := []
-      for side in ["affects", "affect_neg"] do
-        for affect in (← readList event side) do
-          if let some lhs := get affect "lhs" >>= string? then targets := targets ++ [lhs]
-      match Esm.Events.checkAffects (affectKind node) targets with
-      | none => pure ()
-      | some fault =>
-        let lhs := (targets.find? fun lhs => Esm.Events.checkAffect (affectKind node) lhs == some fault).getD ""
-        let code := match fault with
-          | .affectsParameter => "event_affects_parameter"
-          | .varUndeclared => "event_var_undeclared"
-        throw ⟨code, s!"{path}/{field}/{index}: {lhs}"⟩
-
 partial def readComponent (path : String) (reaction : Bool) (node : Json) :
     Except Failure (Esm.Flatten.Tree Json Payload) := do
   let declaredVariables ← readEntries node "variables"
   discard (readEntries node "species")
   discard (readEntries node "parameters")
-  checkEventAffects path node
   if (get node "ref").isSome then throw ⟨"unresolved_subsystem_ref", path⟩
-  -- §11.4.1: a reaction system hosts no initial conditions of its own.
-  if reaction then
-    for (equation, index) in (← readList node "constraint_equations").zipIdx do
-      if mentionsOp "ic" equation then
-        throw ⟨"ic_in_reaction_system", s!"{path}: constraint_equations[{index}]"⟩
-  let (model, participants) ← if reaction then do
-      let (model, participants) ← (Reactions.lower node).mapError invalid
-      pure (model, some (participants.map (scopedName path)))
-    else pure (node, none)
+  let model ← if reaction then (Reactions.lower node).mapError invalid else pure node
   let decls ← if reaction then readEntries model "variables" else pure declaredVariables
   for (name, declaration) in decls do
     match get declaration "type" with
@@ -92,7 +52,7 @@ partial def readComponent (path : String) (reaction : Bool) (node : Json) :
   let children ← (← readEntries node "subsystems").mapM fun (name, child) => do
     return (name, ← readComponent (scopedName path name) ((get child "species").isSome) child)
   return .mk decls {
-    equations, reactionParticipants := participants
+    equations, reaction, reacts := reaction && hasContent node "reactions"
     continuous := ← readList node "continuous_events"
     discrete := ← readList node "discrete_events"
     guesses := ← readEntries node "guesses"
@@ -169,8 +129,7 @@ def loaderFields (document : Json) (var : Variable) : Except Failure (List Json)
   rules.mapM fun rule => do
     let some source := get rule "source" >>= string?
       | throw (invalid s!"{var.name} has a data update without a source")
-    let some sourceDeclaration := (entries document "data_sources").lookup source
-      | throw ⟨"data_source_undefined", s!"{var.name}: {source}"⟩
+    let sourceDeclaration := ((entries document "data_sources").lookup source).getD .null
     let binding := (get rule "from").getD .null
     let some fileVariable := get binding "file_variable" >>= string?
       | throw (invalid s!"{var.name} has a data update without file_variable")

@@ -15,7 +15,7 @@ def answer(*codes, value="one", saved=1, **fields):
 
 
 def lean(**fields):
-    return {"values": {"probe/1": {"bits": BITS["one"]}}} | fields
+    return answer() | fields
 
 
 class Differences(unittest.TestCase):
@@ -24,18 +24,27 @@ class Differences(unittest.TestCase):
 
     def test_agreement(self):
         self.assertEqual(self.signatures(lean=lean(), python=answer(), rust=answer()), set())
-        refused = lean(flatten_error="undefined_variable: v")
-        both = answer("undefined_variable")
+        refused = both = answer("undefined_variable")
         self.assertEqual(self.signatures(lean=refused, python=both, rust=both), set())
 
     def test_lean_decides_who_is_wrong(self):
-        refused = lean(flatten_error="undefined_variable: v")
+        refused = answer("undefined_variable")
         found = self.signatures(lean=refused, python=answer(), rust=answer())
         self.assertEqual(
             found, {"accepts:python:undefined_variable", "accepts:rust:undefined_variable"}
         )
         found = self.signatures(lean=lean(), python=answer(value="two"), rust=answer(value="two"))
         self.assertEqual(found, {"values:python", "values:rust"})
+        both = answer("undefined_variable", "unit_inconsistency")
+        found = self.signatures(lean=both, python=refused, rust=refused)
+        self.assertEqual(
+            found,
+            {
+                f"{k}:{n}:unit_inconsistency"
+                for k in ("codes", "details")
+                for n in ("python", "rust")
+            },
+        )
 
     def test_an_unmodelled_document_still_compares_the_bindings(self):
         unmodelled = lean(flatten_error="unsupported_construct: v")

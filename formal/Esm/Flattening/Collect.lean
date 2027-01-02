@@ -8,6 +8,7 @@ namespace Esm.Flattening
 
 open Esm.Document (Json)
 open Esm.Rewrite.Imports (Entries Failure entries get remove set string?)
+open Esm.Validity (equationCount sortedNames)
 
 /-- The spatial axes an expression names, in the order it names them: the `dim` of
 any node, and a `wrt` other than time. -/
@@ -112,14 +113,13 @@ def checkOneRole (equations : List Equation) (defined : Defined) : Except Failur
     let defining := equations.filter fun equation => definitionTarget equation == some name
     .error ⟨"equation_count_mismatch", s!"{name}: " ++ "; ".intercalate (defining.map spell)⟩
 
-/-- The whole flattened system has as many equations as unknowns (esm-spec §4.9.4). The
-equations for the elements of one array count as one. A species that no equation targets
+/-- The whole flattened system has as many equations as unknowns (esm-spec §4.9.4,
+`Esm.Validity.equationCount`). A species that no equation targets
 is not counted (esm-libraries-spec §4.6.1). -/
 def checkBalance (isSpecies : Variable → Bool) (arrayed : Std.HashSet String) (unknowns : List Variable)
     (equations : List Equation) (defined : Defined) : Except Failure Unit :=
   let counted := unknowns.filter fun var => !isSpecies var || defined.sides.contains var.name
-  let count := arrayed.fold (init := equations.length) fun count name =>
-    count - ((defined.sides[name]?.getD []).length - 1)
+  let count := equationCount arrayed.contains (equations.map definitionTarget)
   if counted.length == count then .ok ()
   else
     let missing := sortedNames ((Variable.keys counted).filter (!defined.sides.contains ·))
@@ -137,7 +137,7 @@ def isDiscrete (var : Variable) : Bool := !(updateRules var.declaration).isEmpty
 /-- What kind of system the flattened one is (esm-spec §6.3.1): stochastic when a
 parameter is brownian, else differential when a state has a derivative. -/
 def systemKind (parameters : List Variable) (defined : Defined) : String :=
-  if parameters.any isBrownian then "sde" else if defined.differentiated.isEmpty then "nonlinear" else "ode"
+  Esm.Validity.kindOf (parameters.any isBrownian) !defined.differentiated.isEmpty
 
 /-- Check the collected system, apply the pointwise lift, resolve the time derivatives on
 right-hand sides, and write the fields of the flattened system in that order

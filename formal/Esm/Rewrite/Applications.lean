@@ -25,6 +25,9 @@ def applicationArguments (tree : Json) (key : String) : List Json :=
   | some (.arr arguments) => arguments
   | _ => []
 
+/-- The arguments that an expansion reads in value positions (§9.6.11). -/
+def valueArguments (tree : Json) : List Json := applicationArguments tree "read"
+
 /-- The bare name an `appliedNameOp` node denotes; any other expression as it is. -/
 def appliedName (tree : Json) : Json :=
   match (get tree "op").bind string?, get tree "args" with

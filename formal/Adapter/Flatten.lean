@@ -20,7 +20,7 @@ private def load (file : System.FilePath) : IO (Except Failure (Json × Json)) :
     | .ok authored => pure authored
   if (get authored "coupling_roles").isSome then
     -- §4.9.1.3 walks a role key before the library's payload is judged.
-    return readEntries authored "coupling_roles" >>= SubsystemMounts.checkWalkedKeys "" "coupling_roles" >>=
+    return readEntries authored "coupling_roles" >>= fun _ => SubsystemMounts.checkNames authored >>=
       fun () => CouplingImports.checkLibrary file.toString authored >>= fun () =>
       .error (invalid "flatten requires a model or reaction system")
   let hasImports := (get authored "coupling").any fun

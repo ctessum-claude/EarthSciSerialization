@@ -57,7 +57,7 @@ Classes
 
 Version
 -------
-A unit-bearing `const` needs esm >= 1.2.0 (§4.8.5 item 6). A file declaring an
+A unit-bearing `const` needs esm >= 1.2.0 (§4.8.5). A file declaring an
 older version is REPORTED and left alone unless --bump-version is given, in
 which case its `esm` is raised to 1.2.0 in the same edit and the bump is
 reported.

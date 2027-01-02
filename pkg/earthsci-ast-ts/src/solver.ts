@@ -436,7 +436,7 @@ export function resolveTimeSpan(
 
 /**
  * Reject declared `units` on any expression node in a document declaring
- * `esm` < 1.2.0 (esm-spec §4.8.5 item 6), naming the first offending node.
+ * `esm` < 1.2.0 (esm-spec §4.8.5), naming the first offending node.
  * Runs on the raw JSON before schema validation, like {@link rejectSolverPreV11}.
  */
 export function rejectConstUnitsPreV12(view: unknown): void {

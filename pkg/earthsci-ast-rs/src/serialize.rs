@@ -206,7 +206,7 @@ mod tests {
 
     /// A 1.0.0 document that mounts a 1.2.0 leaf carrying a unit-bearing
     /// `const` is written back at 1.2.0, so the emitted bytes reload: the
-    /// const-units gate refuses them at 1.0.0 (esm-spec §4.8.5 item 6).
+    /// const-units gate refuses them at 1.0.0 (esm-spec §4.8.5).
     #[test]
     fn emit_floors_const_units_from_a_mounted_leaf() {
         let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

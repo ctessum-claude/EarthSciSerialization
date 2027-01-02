@@ -18,11 +18,7 @@ on:
     branches: [ main ]
     paths:
       - 'formal/**'
-      - 'lib/interp.esm'
-      - 'lib/calendar.esm'
-      - 'lib/relational.esm'
-      - 'lib/geometry.esm'
-      - 'lib/vector_calculus.esm'
+      - 'lib/**'
       - 'esm-spec.md'
       - 'CONFORMANCE_SPEC.md'
       - 'esm-libraries-spec.md'
@@ -58,6 +54,7 @@ on:
       - 'scripts/run-lean-flatten-conformance.py'
       - 'scripts/run-lean-save-conformance.py'
       - 'scripts/generate-flatten-corpus.py'
+      - 'scripts/run-validity-lean.py'
       - 'tests/coupling_libraries/expected_errors.json'
       - 'tests/future/reactions/stoichiometric_matrix.json'
       - 'tests/invalid/template_imports/**'
@@ -69,11 +66,7 @@ on:
   pull_request:
     paths:
       - 'formal/**'
-      - 'lib/interp.esm'
-      - 'lib/calendar.esm'
-      - 'lib/relational.esm'
-      - 'lib/geometry.esm'
-      - 'lib/vector_calculus.esm'
+      - 'lib/**'
       - 'esm-spec.md'
       - 'CONFORMANCE_SPEC.md'
       - 'esm-libraries-spec.md'
@@ -109,6 +102,7 @@ on:
       - 'scripts/run-lean-flatten-conformance.py'
       - 'scripts/run-lean-save-conformance.py'
       - 'scripts/generate-flatten-corpus.py'
+      - 'scripts/run-validity-lean.py'
       - 'tests/coupling_libraries/expected_errors.json'
       - 'tests/future/reactions/stoichiometric_matrix.json'
       - 'tests/invalid/template_imports/**'

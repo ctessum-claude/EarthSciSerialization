@@ -1,0 +1,833 @@
+{
+ "tests/conformance/broadcast_alignment/fixtures/definition_empty_array.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/broadcast_alignment/fixtures/definition_short_array.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/broadcast_alignment/fixtures/derivative_short_array.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/broadcast_alignment/fixtures/faq_producer_foreign_index_set.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/broadcast_alignment/fixtures/faq_whole_rhs_foreign_index_set.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/broadcast_alignment/fixtures/indexed_rhs_bare_array.esm": [
+  "faq_bare_array_operand"
+ ],
+ "tests/conformance/broadcast_alignment/fixtures/operand_short_array.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/broadcast_alignment/fixtures/split_definition_bare_array.esm": [
+  "faq_bare_array_operand"
+ ],
+ "tests/conformance/broadcast_alignment/fixtures/whole_rhs_extra_axis.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/build_refusals/invalid/array_observed_cycle_through_scalar.esm": [
+  "observed_cycle"
+ ],
+ "tests/conformance/build_refusals/invalid/atan2_with_three_operands.esm": [
+  "operator_arity",
+  "unit_inconsistency"
+ ],
+ "tests/conformance/build_refusals/invalid/definition_flattened_array.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/build_refusals/invalid/derivative_flattened_array.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/build_refusals/invalid/divide_with_three_operands.esm": [
+  "operator_arity"
+ ],
+ "tests/conformance/build_refusals/invalid/equation_defines_parameter.esm": [
+  "equation_count_mismatch",
+  "equation_defines_parameter"
+ ],
+ "tests/conformance/build_refusals/invalid/equation_defines_subsystem_parameter.esm": [
+  "equation_count_mismatch",
+  "equation_defines_parameter"
+ ],
+ "tests/conformance/build_refusals/invalid/inline_range_defines_declared_axis.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/build_refusals/invalid/join_key_float_members.esm": [
+  "join_key_invalid_type"
+ ],
+ "tests/conformance/build_refusals/invalid/join_key_set_bound_twice.esm": [
+  "join_side_ambiguous"
+ ],
+ "tests/conformance/build_refusals/invalid/power_with_three_operands.esm": [
+  "operator_arity"
+ ],
+ "tests/conformance/build_refusals/invalid/scalar_observed_cycle.esm": [
+  "observed_cycle"
+ ],
+ "tests/conformance/build_refusals/invalid/undeclared_name_in_ic.esm": [
+  "undefined_variable"
+ ],
+ "tests/conformance/classification/fixtures/subsystem_scope.esm": [
+  "unit_inconsistency"
+ ],
+ "tests/conformance/data_source_unbound/fixtures/unresolvable_source.esm": [
+  "data_source_undefined"
+ ],
+ "tests/conformance/data_source_url/fixtures/env_var_catalog.esm": [
+  "data_source_url_unresolved"
+ ],
+ "tests/conformance/data_source_url/fixtures/env_var_mirror_catalog.esm": [
+  "data_source_url_unresolved"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/called_output_without_range.esm": [
+  "output_index_without_range"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/definition_assembled_long.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/definition_assembled_short.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/definition_fewer_axes.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/definition_foreign_set.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/definition_literal_long.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/definition_literal_operand_long.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/definition_literal_operand_short.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/definition_literal_short.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/definition_long.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/definition_more_axes.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/definition_output_without_range.esm": [
+  "output_index_without_range"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/definition_repeated_set.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/definition_repeated_symbol.esm": [
+  "repeated_output_index"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/definition_short.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/definition_stepped_long.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/definition_stepped_short.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/initial_condition_assembled_long.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/initial_condition_fewer_axes.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/initial_condition_foreign_derived_set.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/initial_condition_foreign_set.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/initial_condition_literal_long.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/initial_condition_literal_operand_long.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/initial_condition_literal_operand_short.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/initial_condition_long.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/initial_condition_more_axes.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/initial_condition_repeated_symbol.esm": [
+  "repeated_output_index"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/initial_condition_solved_long.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/initial_condition_stepped_long.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/tendency_assembled_long.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/tendency_assembled_short.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/tendency_fewer_axes.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/tendency_foreign_set.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/tendency_literal_long.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/tendency_literal_operand_long.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/tendency_literal_operand_short.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/tendency_literal_short.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/tendency_long.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/tendency_more_axes.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/tendency_repeated_set.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/tendency_repeated_symbol.esm": [
+  "repeated_output_index"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/tendency_short.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/tendency_stepped_long.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/declared_shape_cover/fixtures/tendency_stepped_short.esm": [
+  "array_shape_mismatch"
+ ],
+ "tests/conformance/doubly_defined_state/fixtures/array_differing_right_hand_sides.esm": [
+  "equation_count_mismatch"
+ ],
+ "tests/conformance/doubly_defined_state/fixtures/scalar_differing_right_hand_sides.esm": [
+  "equation_count_mismatch"
+ ],
+ "tests/conformance/env_var_refs/fixtures/operator_import.esm": [
+  "operator_import_unresolved"
+ ],
+ "tests/conformance/expression_templates/call_in_scalar_field/argument_by_operator.esm": [
+  "operator_field_bound_to_call"
+ ],
+ "tests/conformance/expression_templates/call_in_scalar_field/attribute.esm": [
+  "operator_field_bound_to_call"
+ ],
+ "tests/conformance/expression_templates/call_in_scalar_field/by_name.esm": [
+  "operator_field_bound_to_call"
+ ],
+ "tests/conformance/expression_templates/call_in_scalar_field/by_operator.esm": [
+  "operator_field_bound_to_call"
+ ],
+ "tests/conformance/expression_templates/call_in_scalar_field/definition_body.esm": [
+  "operator_field_bound_to_call"
+ ],
+ "tests/conformance/expression_templates/call_in_scalar_field/derivative_variable.esm": [
+  "operator_field_bound_to_call"
+ ],
+ "tests/conformance/expression_templates/call_in_scalar_field/enum_argument.esm": [
+  "operator_field_bound_to_call"
+ ],
+ "tests/conformance/expression_templates/call_in_scalar_field/expression_constant.esm": [
+  "operator_field_bound_to_call"
+ ],
+ "tests/conformance/expression_templates/call_in_scalar_field/expression_index_set.esm": [
+  "operator_field_bound_to_call"
+ ],
+ "tests/conformance/expression_templates/call_in_scalar_field/expression_passed_on.esm": [
+  "operator_field_bound_to_call"
+ ],
+ "tests/conformance/expression_templates/call_in_scalar_field/expression_reached_identity.esm": [
+  "operator_field_bound_to_call"
+ ],
+ "tests/conformance/expression_templates/call_in_scalar_field/expression_rule_fires.esm": [
+  "operator_field_bound_to_call"
+ ],
+ "tests/conformance/expression_templates/call_in_scalar_field/expression_size.esm": [
+  "operator_field_bound_to_call"
+ ],
+ "tests/conformance/expression_templates/call_in_scalar_field/expression_unused_definition.esm": [
+  "operator_field_bound_to_call"
+ ],
+ "tests/conformance/expression_templates/call_in_scalar_field/expression_unused_name_collision.esm": [
+  "operator_field_bound_to_call"
+ ],
+ "tests/conformance/expression_templates/call_in_scalar_field/expression_unused_operator.esm": [
+  "operator_field_bound_to_call"
+ ],
+ "tests/conformance/expression_templates/call_in_scalar_field/mounted_component.esm": [
+  "operator_field_bound_to_call"
+ ],
+ "tests/conformance/expression_templates/call_in_scalar_field/passed_on.esm": [
+  "operator_field_bound_to_call"
+ ],
+ "tests/conformance/expression_templates/call_in_scalar_field/passed_on_by_operator.esm": [
+  "operator_field_bound_to_call"
+ ],
+ "tests/conformance/expression_templates/call_in_scalar_field/rule_fires.esm": [
+  "operator_field_bound_to_call"
+ ],
+ "tests/conformance/expression_templates/call_in_scalar_field/subsystem.esm": [
+  "operator_field_bound_to_call"
+ ],
+ "tests/conformance/expression_templates/call_in_scalar_field/transform.esm": [
+  "operator_field_bound_to_call"
+ ],
+ "tests/conformance/expression_templates/call_in_scalar_field/transform_mounted.esm": [
+  "operator_field_bound_to_call"
+ ],
+ "tests/conformance/expression_templates/call_in_scalar_field/unused_definition.esm": [
+  "operator_field_bound_to_call"
+ ],
+ "tests/conformance/expression_templates/captured_argument/by_name.esm": [
+  "operator_argument_captured"
+ ],
+ "tests/conformance/expression_templates/captured_argument/by_operator.esm": [
+  "operator_argument_captured"
+ ],
+ "tests/conformance/expression_templates/captured_argument/call_in_a_body.esm": [
+  "operator_argument_captured"
+ ],
+ "tests/conformance/expression_templates/captured_argument/in_an_expression.esm": [
+  "operator_argument_captured"
+ ],
+ "tests/conformance/expression_templates/captured_argument/in_filter.esm": [
+  "operator_argument_captured"
+ ],
+ "tests/conformance/expression_templates/captured_argument/in_join_column.esm": [
+  "operator_argument_captured"
+ ],
+ "tests/conformance/expression_templates/captured_argument/in_key.esm": [
+  "operator_argument_captured"
+ ],
+ "tests/conformance/expression_templates/captured_argument/in_range_bound.esm": [
+  "operator_argument_captured"
+ ],
+ "tests/conformance/expression_templates/captured_argument/in_unread_argument.esm": [
+  "operator_argument_captured"
+ ],
+ "tests/conformance/expression_templates/captured_argument/integral_variable.esm": [
+  "operator_argument_captured"
+ ],
+ "tests/conformance/expression_templates/captured_argument/loop_named_as_parameter.esm": [
+  "operator_argument_captured"
+ ],
+ "tests/conformance/expression_templates/captured_argument/loop_named_by_parameter.esm": [
+  "operator_argument_captured"
+ ],
+ "tests/conformance/expression_templates/captured_argument/loop_named_by_the_call.esm": [
+  "operator_argument_captured"
+ ],
+ "tests/conformance/expression_templates/captured_argument/mixed_read.esm": [
+  "operator_argument_captured"
+ ],
+ "tests/conformance/expression_templates/captured_argument/mounted_component.esm": [
+  "operator_argument_captured"
+ ],
+ "tests/conformance/expression_templates/captured_argument/nested.esm": [
+  "operator_argument_captured"
+ ],
+ "tests/conformance/expression_templates/captured_argument/nested_in_outer_loop.esm": [
+  "operator_argument_captured"
+ ],
+ "tests/conformance/expression_templates/captured_argument/output_index.esm": [
+  "operator_argument_captured"
+ ],
+ "tests/conformance/expression_templates/captured_argument/reaction_rate.esm": [
+  "operator_argument_captured"
+ ],
+ "tests/conformance/expression_templates/captured_argument/rule_fires.esm": [
+  "operator_argument_captured"
+ ],
+ "tests/conformance/expression_templates/captured_argument/specialized_loop.esm": [
+  "operator_argument_captured"
+ ],
+ "tests/conformance/expression_templates/captured_argument/subsystem.esm": [
+  "operator_argument_captured"
+ ],
+ "tests/conformance/expression_templates/captured_argument/through_a_call.esm": [
+  "operator_argument_captured"
+ ],
+ "tests/conformance/expression_templates/captured_argument/transform.esm": [
+  "operator_argument_captured"
+ ],
+ "tests/conformance/expression_templates/captured_argument/transform_mounted.esm": [
+  "operator_argument_captured"
+ ],
+ "tests/conformance/expression_templates/captured_free_name/by_name.esm": [
+  "operator_free_name_captured"
+ ],
+ "tests/conformance/expression_templates/captured_free_name/by_operator.esm": [
+  "operator_free_name_captured"
+ ],
+ "tests/conformance/expression_templates/captured_free_name/left_hand_loop.esm": [
+  "operator_free_name_captured"
+ ],
+ "tests/conformance/expression_templates/captured_free_name/loop_in_outer_body.esm": [
+  "operator_free_name_captured"
+ ],
+ "tests/conformance/expression_templates/captured_free_name/loop_named_by_parameter.esm": [
+  "operator_free_name_captured"
+ ],
+ "tests/conformance/expression_templates/captured_free_name/mounted_component.esm": [
+  "operator_free_name_captured"
+ ],
+ "tests/conformance/expression_templates/captured_free_name/nested.esm": [
+  "operator_free_name_captured"
+ ],
+ "tests/conformance/expression_templates/captured_free_name/rule_fires.esm": [
+  "operator_free_name_captured"
+ ],
+ "tests/conformance/expression_templates/captured_free_name/rule_with_a_name_as_body.esm": [
+  "operator_free_name_captured"
+ ],
+ "tests/conformance/expression_templates/captured_free_name/subsystem.esm": [
+  "operator_free_name_captured"
+ ],
+ "tests/conformance/expression_templates/captured_free_name/transform.esm": [
+  "operator_free_name_captured"
+ ],
+ "tests/conformance/expression_templates/captured_free_name/transform_mounted.esm": [
+  "operator_free_name_captured"
+ ],
+ "tests/conformance/expression_templates/constrained_match_scope/expanded.esm": [
+  "array_shape_mismatch",
+  "equation_count_mismatch"
+ ],
+ "tests/conformance/expression_templates/constrained_match_scope/fixture.esm": [
+  "equation_count_mismatch"
+ ],
+ "tests/conformance/expression_templates/constraint_unknown_index_set/fixture.esm": [
+  "operator_constraint_unknown_index_set"
+ ],
+ "tests/conformance/expression_templates/coupling_transform_mounted_receiver/mounted_lifted.esm": [
+  "unsupported_construct"
+ ],
+ "tests/conformance/expression_templates/coupling_transform_mounted_receiver/unknown_definition.esm": [
+  "operator_unknown_definition"
+ ],
+ "tests/conformance/expression_templates/coupling_transform_rule_and_import/axis_capture.esm": [
+  "unsupported_construct"
+ ],
+ "tests/conformance/expression_templates/definition_units/body_mismatch.esm": [
+  "unit_inconsistency"
+ ],
+ "tests/conformance/expression_templates/fixpoint_nested_deriv/expanded.esm": [
+  "equation_count_mismatch"
+ ],
+ "tests/conformance/expression_templates/fixpoint_nested_deriv/fixture.esm": [
+  "equation_count_mismatch"
+ ],
+ "tests/conformance/expression_templates/godunov_beats_inner_deriv/expanded.esm": [
+  "equation_count_mismatch"
+ ],
+ "tests/conformance/expression_templates/godunov_beats_inner_deriv/fixture.esm": [
+  "equation_count_mismatch"
+ ],
+ "tests/conformance/expression_templates/import_library_enum_undeclared/fixture.esm": [
+  "unknown_enum"
+ ],
+ "tests/conformance/expression_templates/import_library_enum_undeclared/fixture_importer_declares.esm": [
+  "unknown_enum"
+ ],
+ "tests/conformance/expression_templates/import_library_enum_undeclared/lib.esm": [
+  "unknown_enum"
+ ],
+ "tests/conformance/expression_templates/import_where_rename_unknown_index_set/fixture.esm": [
+  "operator_constraint_unknown_index_set"
+ ],
+ "tests/conformance/expression_templates/inject_coupling_entry/neg_nested_mount_leaf.esm": [
+  "operator_inject_target_not_component"
+ ],
+ "tests/conformance/expression_templates/inject_coupling_entry/neg_nested_mount_target.esm": [
+  "operator_inject_target_not_component"
+ ],
+ "tests/conformance/expression_templates/inject_coupling_entry/neg_target_is_loader.esm": [
+  "operator_inject_target_not_component"
+ ],
+ "tests/conformance/expression_templates/inject_coupling_entry/neg_target_unknown.esm": [
+  "operator_inject_target_unknown"
+ ],
+ "tests/conformance/expression_templates/nonterminating_rewrite/fixture.esm": [
+  "rewrite_rule_nonterminating"
+ ],
+ "tests/conformance/expression_templates/opacity_negative/emitted.esm": [
+  "equation_count_mismatch"
+ ],
+ "tests/conformance/expression_templates/opacity_negative/fixture.esm": [
+  "equation_count_mismatch"
+ ],
+ "tests/conformance/expression_templates/opacity_priority_shadowing/emitted.esm": [
+  "equation_count_mismatch"
+ ],
+ "tests/conformance/expression_templates/opacity_priority_shadowing/fixture.esm": [
+  "equation_count_mismatch"
+ ],
+ "tests/conformance/expression_templates/opacity_rule_replacement/emitted.esm": [
+  "equation_count_mismatch"
+ ],
+ "tests/conformance/expression_templates/opacity_rule_replacement/expanded.esm": [
+  "equation_count_mismatch"
+ ],
+ "tests/conformance/expression_templates/opacity_rule_replacement/fixture.esm": [
+  "equation_count_mismatch"
+ ],
+ "tests/conformance/expression_templates/operator_arity_mismatch/body_used_in_subsystem.esm": [
+  "operator_arity_mismatch"
+ ],
+ "tests/conformance/expression_templates/operator_arity_mismatch/fixture.esm": [
+  "operator_arity_mismatch"
+ ],
+ "tests/conformance/expression_templates/operator_defines_core_op/explicit_defines.esm": [
+  "operator_defines_core_op"
+ ],
+ "tests/conformance/expression_templates/operator_defines_core_op/fixture.esm": [
+  "operator_defines_core_op"
+ ],
+ "tests/conformance/expression_templates/operator_defines_core_op/pre_2_6_gamma.esm": [
+  "operator_defines_core_op"
+ ],
+ "tests/conformance/expression_templates/per_instantiation_validation/fixture.esm": [
+  "invalid_broadcast_fn"
+ ],
+ "tests/conformance/expression_templates/per_variable_scheme_literal_args/expanded.esm": [
+  "equation_count_mismatch"
+ ],
+ "tests/conformance/expression_templates/per_variable_scheme_literal_args/fixture.esm": [
+  "equation_count_mismatch"
+ ],
+ "tests/conformance/expression_templates/rewrite_depth_through_bodies/chain_depth_65.esm": [
+  "rewrite_rule_nonterminating"
+ ],
+ "tests/conformance/expression_templates/rewrite_depth_through_bodies/fixture.esm": [
+  "rewrite_rule_nonterminating"
+ ],
+ "tests/conformance/expression_templates/rewrite_in_template_body/emitted.esm": [
+  "undefined_variable"
+ ],
+ "tests/conformance/expression_templates/rewrite_in_template_body/expanded.esm": [
+  "undefined_variable"
+ ],
+ "tests/conformance/expression_templates/rewrite_in_template_body/fixture.esm": [
+  "undefined_variable"
+ ],
+ "tests/conformance/expression_templates/two_div_two_meshes/expanded.esm": [
+  "array_shape_mismatch",
+  "equation_count_mismatch"
+ ],
+ "tests/conformance/expression_templates/two_div_two_meshes/fixture.esm": [
+  "equation_count_mismatch"
+ ],
+ "tests/conformance/flatten/fixtures/undefined_bound_reference.esm": [
+  "undefined_variable"
+ ],
+ "tests/conformance/flatten/fixtures/undefined_equation_reference.esm": [
+  "undefined_variable"
+ ],
+ "tests/conformance/flatten/fixtures/undefined_subsystem_bound_reference.esm": [
+  "undefined_variable"
+ ],
+ "tests/conformance/ic_system/fixtures/element_spelling.esm": [
+  "ic_invalid_argument"
+ ],
+ "tests/conformance/ic_system/fixtures/migration_nonlinear_refused.esm": [
+  "deprecated_field"
+ ],
+ "tests/conformance/ic_system/fixtures/mixed_trajectory.esm": [
+  "equation_count_mismatch"
+ ],
+ "tests/conformance/ic_system/fixtures/parameter_argument.esm": [
+  "ic_invalid_argument"
+ ],
+ "tests/conformance/ic_system/fixtures/parameter_argument_rhs.esm": [
+  "ic_invalid_argument"
+ ],
+ "tests/conformance/lift_over/computed-host.esm": [
+  "unsupported_construct"
+ ],
+ "tests/conformance/lift_over/const-host.esm": [
+  "unsupported_construct"
+ ],
+ "tests/conformance/lift_over/fault-host.esm": [
+  "unsupported_construct"
+ ],
+ "tests/conformance/lift_over/host.esm": [
+  "unsupported_construct"
+ ],
+ "tests/conformance/lift_over/index-forms-host-1.esm": [
+  "unsupported_construct"
+ ],
+ "tests/conformance/lift_over/index-forms-host-3.esm": [
+  "unsupported_construct"
+ ],
+ "tests/conformance/lift_over/index-forms-refused-nested-rank-host.esm": [
+  "unsupported_construct"
+ ],
+ "tests/conformance/lift_over/index-shift-host.esm": [
+  "unsupported_construct"
+ ],
+ "tests/conformance/lift_over/nested-column.esm": [
+  "unsupported_construct"
+ ],
+ "tests/conformance/lift_over/nested-host.esm": [
+  "unsupported_construct"
+ ],
+ "tests/conformance/lift_over/per-cell-only-host.esm": [
+  "unsupported_construct"
+ ],
+ "tests/conformance/lift_over/reactions-host.esm": [
+  "unsupported_construct"
+ ],
+ "tests/conformance/lift_over/region-forms-host-1.esm": [
+  "unsupported_construct"
+ ],
+ "tests/conformance/lift_over/region-forms-host-3.esm": [
+  "unsupported_construct"
+ ],
+ "tests/conformance/lift_over/region-forms-refused-count-mismatch-host.esm": [
+  "unsupported_construct"
+ ],
+ "tests/conformance/lift_over/region-forms-refused-higher-rank-host.esm": [
+  "unsupported_construct"
+ ],
+ "tests/conformance/lift_over/region-forms-single-species-host.esm": [
+  "unsupported_construct"
+ ],
+ "tests/conformance/lift_over/siblings-bare-array-host.esm": [
+  "unsupported_construct"
+ ],
+ "tests/conformance/lift_over/siblings-bare-array-reader.esm": [
+  "unresolved_scoped_ref"
+ ],
+ "tests/conformance/lift_over/siblings-host.esm": [
+  "unsupported_construct"
+ ],
+ "tests/conformance/lift_over/siblings-location-host.esm": [
+  "unsupported_construct"
+ ],
+ "tests/conformance/lift_over/siblings-nested-host.esm": [
+  "unsupported_construct"
+ ],
+ "tests/conformance/lift_over/siblings-reader.esm": [
+  "unresolved_scoped_ref"
+ ],
+ "tests/conformance/lift_over/siblings-refused-axes-host.esm": [
+  "unsupported_construct"
+ ],
+ "tests/conformance/lift_over/siblings-subsystem-host.esm": [
+  "unsupported_construct"
+ ],
+ "tests/conformance/lift_over/siblings-unlifted-host.esm": [
+  "unsupported_construct"
+ ],
+ "tests/conformance/lift_over/siblings-unlifted-reader.esm": [
+  "unresolved_scoped_ref"
+ ],
+ "tests/conformance/mount_element_type/reaction_f64_unspecified.esm": [
+  "element_type_uncarried"
+ ],
+ "tests/conformance/mount_element_type/reaction_mount.esm": [
+  "element_type_uncarried"
+ ],
+ "tests/conformance/mount_element_type/reaction_toplevel.esm": [
+  "element_type_uncarried"
+ ],
+ "tests/conformance/native_model_shapes/fixtures/setup_reads_dynamic_observed.esm": [
+  "unit_inconsistency"
+ ],
+ "tests/conformance/output_derivation/fixtures/mixed.esm": [
+  "unit_inconsistency",
+  "unit_parse_error"
+ ],
+ "tests/conformance/output_derivation/fixtures/shared_tail.esm": [
+  "unit_inconsistency"
+ ],
+ "tests/conformance/pde_inline_observed_indexed_lhs/fixtures/refuse_called_other_symbol.esm": [
+  "unbound_index_symbol"
+ ],
+ "tests/conformance/pde_inline_observed_indexed_lhs/fixtures/refuse_derivative_bare_subscript.esm": [
+  "unbound_index_symbol"
+ ],
+ "tests/conformance/pde_inline_observed_indexed_lhs/fixtures/refuse_index_of_derivative.esm": [
+  "unbound_index_symbol"
+ ],
+ "tests/conformance/pde_inline_observed_indexed_lhs/fixtures/refuse_nested_index.esm": [
+  "unbound_index_symbol"
+ ],
+ "tests/conformance/pde_inline_observed_indexed_lhs/fixtures/refuse_scalar_rhs.esm": [
+  "unbound_index_symbol"
+ ],
+ "tests/conformance/pde_inline_observed_state_dependent/fixtures/observed_state_dependent.esm": [
+  "unit_inconsistency"
+ ],
+ "tests/conformance/placeholder_axes/fixtures/operator_mounted_with_lift_over.esm": [
+  "unsupported_construct"
+ ],
+ "tests/conformance/placeholder_axes/fixtures/placeholder_undefined_index_set.esm": [
+  "undefined_index_set"
+ ],
+ "tests/conformance/placeholder_axes/fixtures/placeholder_version.esm": [
+  "placeholder_version_too_old"
+ ],
+ "tests/conformance/placeholder_instances/fixtures/unknown_instance.esm": [
+  "unresolved_scoped_ref"
+ ],
+ "tests/conformance/range_restricted_rhs/fixtures/lanes_args_operand_list.esm": [
+  "unit_inconsistency"
+ ],
+ "tests/conformance/range_restricted_rhs/fixtures/lanes_data_and_time_observeds.esm": [
+  "unit_inconsistency"
+ ],
+ "tests/conformance/range_restricted_rhs/fixtures/lanes_elementwise_by_name.esm": [
+  "unit_inconsistency"
+ ],
+ "tests/conformance/range_restricted_rhs/fixtures/lanes_makearray_many_regions.esm": [
+  "unit_inconsistency"
+ ],
+ "tests/conformance/range_restricted_rhs/fixtures/lanes_scalar_model.esm": [
+  "unit_inconsistency"
+ ],
+ "tests/conformance/range_restricted_rhs/fixtures/lanes_shares.esm": [
+  "unit_inconsistency"
+ ],
+ "tests/conformance/range_restricted_rhs/fixtures/lanes_shares_own_axes.esm": [
+  "unit_inconsistency"
+ ],
+ "tests/conformance/range_restricted_rhs/fixtures/lanes_time_observed_ic.esm": [
+  "unit_inconsistency"
+ ],
+ "tests/conformance/range_restricted_rhs/fixtures/lanes_time_observed_whole_domain.esm": [
+  "unit_inconsistency"
+ ],
+ "tests/conformance/removed_spellings/ref_child_aliased.esm": [
+  "removed_op"
+ ],
+ "tests/conformance/removed_spellings/ref_child_arrayop.esm": [
+  "removed_op"
+ ],
+ "tests/conformance/removed_spellings/ref_parent_aliased.esm": [
+  "removed_op"
+ ],
+ "tests/conformance/removed_spellings/ref_parent_arrayop.esm": [
+  "removed_op"
+ ],
+ "tests/conformance/solver_external/fixtures/env_var.esm": [
+  "solver_external_unresolved"
+ ],
+ "tests/conformance/solver_external/fixtures/leaves/leaf_env_var.esm": [
+  "solver_external_unresolved"
+ ],
+ "tests/conformance/solver_external/fixtures/leaves/leaf_v120_with_external.esm": [
+  "solver_external_version_too_old"
+ ],
+ "tests/conformance/solver_time_span/fixtures/equal_bounds.esm": [
+  "solver_time_span_invalid"
+ ],
+ "tests/conformance/solver_time_span/fixtures/leaves/leaf_reversed.esm": [
+  "solver_time_span_invalid"
+ ],
+ "tests/conformance/solver_time_span/fixtures/leaves/leaf_v120_with_time_span.esm": [
+  "solver_time_span_version_too_old"
+ ],
+ "tests/conformance/solver_time_span/fixtures/not_a_day.esm": [
+  "solver_time_span_invalid"
+ ],
+ "tests/conformance/solver_time_span/fixtures/not_a_leap_year.esm": [
+  "solver_time_span_invalid"
+ ],
+ "tests/conformance/solver_time_span/fixtures/null_origin.esm": [
+  "solver_time_span_invalid"
+ ],
+ "tests/conformance/solver_time_span/fixtures/reversed_mixed.esm": [
+  "solver_time_span_invalid"
+ ],
+ "tests/conformance/solver_time_span/fixtures/reversed_timestamps.esm": [
+  "solver_time_span_invalid"
+ ],
+ "tests/conformance/solver_time_span/fixtures/unreadable_origin.esm": [
+  "solver_time_span_invalid"
+ ],
+ "tests/conformance/solver_time_span/fixtures/version_too_old.esm": [
+  "solver_time_span_version_too_old"
+ ],
+ "tests/conformance/source_documents/import_json_content.esm": [
+  "operator_import_unresolved"
+ ],
+ "tests/conformance/source_documents/import_json_removed_op.esm": [
+  "removed_op"
+ ],
+ "tests/conformance/source_documents/import_removed_op.esm": [
+  "operator_import_unresolved"
+ ],
+ "tests/conformance/source_documents/mount_json_content.esm": [
+  "unresolved_subsystem_ref"
+ ],
+ "tests/conformance/source_documents/mount_removed_op.esm": [
+  "unresolved_subsystem_ref"
+ ],
+ "tests/conformance/source_documents/mount_toplevel_json_content.esm": [
+  "unresolved_subsystem_ref"
+ ],
+ "tests/conformance/source_documents/mount_toplevel_removed_op.esm": [
+  "unresolved_subsystem_ref"
+ ],
+ "tests/conformance/source_documents/twins/removed_op.esm": [
+  "removed_op"
+ ],
+ "tests/conformance/stdlib_refs/import_env_not_expanded.esm": [
+  "operator_import_unresolved"
+ ],
+ "tests/conformance/stdlib_refs/import_interp_via_env.esm": [
+  "operator_import_unresolved"
+ ],
+ "tests/conformance/stdlib_refs/import_no_namespace.esm": [
+  "operator_import_unresolved"
+ ],
+ "tests/conformance/stdlib_refs/import_other_namespace.esm": [
+  "operator_import_unresolved"
+ ],
+ "tests/conformance/stdlib_refs/import_parent_segment.esm": [
+  "operator_import_unresolved"
+ ],
+ "tests/conformance/stdlib_refs/import_unknown_file.esm": [
+  "operator_import_unresolved"
+ ],
+ "tests/conformance/stdlib_refs/mount_unknown_file.esm": [
+  "unresolved_subsystem_ref"
+ ],
+ "tests/conformance/stdlib_refs/mount_unknown_file_toplevel.esm": [
+  "unresolved_subsystem_ref"
+ ],
+ "tests/conformance/strip_and_expose/fixtures/z0_warm_start.esm": [
+  "unit_inconsistency"
+ ],
+ "tests/conformance/subsystem_loader/fixtures/subsystem_loader_ode.esm": [
+  "unit_inconsistency"
+ ],
+ "tests/conformance/toplevel_reaction_system_ref/ambiguous.esm": [
+  "unresolved_subsystem_ref"
+ ],
+ "tests/conformance/toplevel_reaction_system_ref/missing_file.esm": [
+  "unresolved_subsystem_ref"
+ ],
+ "tests/conformance/toplevel_reaction_system_ref/unknown_selector.esm": [
+  "unresolved_subsystem_ref"
+ ],
+ "tests/conformance/value_invention_materialize/fixtures/state_dependent_key_template.esm": [
+  "relational_node_in_continuous"
+ ]
+}

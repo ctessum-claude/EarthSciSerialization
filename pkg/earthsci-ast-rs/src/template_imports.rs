@@ -2007,7 +2007,7 @@ fn load_import_raw(
     // Version gates on the target, judged against the library's own `esm`
     // (esm-spec §9.6.5, §4.7 "Each file is held to its own declared `esm`
     // version"): the template-machinery constructs, and declared `units` on
-    // an expression node in a template body (§4.8.5 item 6).
+    // an expression node in a template body (§4.8.5).
     let raw = crate::ref_reader::open(&located, crate::version_gates::DocKind::TemplateLibrary)
         .map_err(|e| {
             if let Some(kept) = e.kept_refusal(&located) {
