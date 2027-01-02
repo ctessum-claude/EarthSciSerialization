@@ -11,6 +11,7 @@
     "is_valid": false
   },
   "unknown_variable_ref.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -30,6 +31,7 @@
     "is_valid": false
   },
   "equation_count_mismatch.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -52,6 +54,7 @@
     "notes": " List-valued details are SORTED lexicographically, not in declaration order, matching tests/conformance/classification/manifest.json. Declaration order would force every binding to carry JSON object key order into its validator model: Go decodes `variables` into a plain map[string]ModelVariable and Rust into a HashMap, both of which discard it outright. The diagnostic's job is to NAME the unknowns, not to preserve authoring order, so the ordering requirement is dropped rather than five parsers being rebuilt around it."
   },
   "undefined_species.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -71,6 +74,7 @@
     "is_valid": false
   },
   "undefined_parameter.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -90,6 +94,7 @@
     "is_valid": false
   },
   "null_reaction.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -200,6 +205,7 @@
     "notes": "A `from` binding must name the FILE variable it reads; the parameter's own name is the model-side name and cannot stand in for it. Repurposed from data_loader_provides_missing_description.esm ('description' was, and remains, optional)."
   },
   "data_source_undefined_reference.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -219,6 +225,7 @@
     "notes": "STRUCTURAL, no longer schema-layer. The 0.x fixture pinned 'a coupling references an undefined loader variable', but it was itself schema-invalid, so the structural finding was unreachable (audit 2026-07-14, finding F4). From 1.0.0 a data source is not a coupling endpoint at all, so the only way to name one wrongly is through `update.source` -- which is schema-valid by construction (any string) and therefore genuinely reaches structural validation. The unreachable coverage this file was written for is thereby RESTORED rather than merely recorded."
   },
   "unresolved_scoped_ref.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -235,6 +242,7 @@
     "is_valid": false
   },
   "event_var_undeclared.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -255,6 +263,7 @@
     "is_valid": false
   },
   "invalid_discrete_param.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -277,6 +286,7 @@
     "notes": "esm 1.0.0 (RFC unified-variable-model D5): `discrete_parameters` and the event `functional_affect` are gone and events affect UNKNOWNS only. A parameter that changes during a run carries its own `update` block. The fixture's defect is unchanged -- an event writing a parameter -- but the diagnostic is now `event_affects_parameter`, reached through `affects` rather than through a `discrete_parameters` list that no longer exists."
   },
   "undefined_system.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -291,6 +301,7 @@
     "is_valid": false
   },
   "equation_count_mismatch_too_many_vars.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -314,6 +325,8 @@
     "is_valid": false
   },
   "equation_count_mismatch_too_many_equations.esm": {
+    "reference": "lean",
+    "lean_also": [{"code": "undefined_variable", "path": "/models/TestModel/equations/1/lhs"}],
     "schema_errors": [],
     "structural_errors": [
       {
@@ -331,6 +344,7 @@
     "is_valid": false
   },
   "undefined_variable_in_rhs.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -350,6 +364,7 @@
     "is_valid": false
   },
   "undefined_variable_in_lhs.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -369,6 +384,7 @@
     "is_valid": false
   },
   "undefined_variable_in_gather.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -388,6 +404,8 @@
     "is_valid": false
   },
   "undefined_variable_in_nested_expr.esm": {
+    "reference": "lean",
+    "lean_also": [{"code": "unit_inconsistency", "path": "/models/TestModel/equations/0"}],
     "schema_errors": [],
     "structural_errors": [
       {
@@ -407,6 +425,7 @@
     "is_valid": false
   },
   "undefined_variable_in_faq_expr.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -427,6 +446,7 @@
     "notes": "Undefined variable hidden in the faq `expr` body \u2014 a non-`args` expression child field. Exercises that the undefined-reference check descends every expression child field, not just `args` (loop index `g` is bound via `ranges`, `rate` is declared, so only `undefined_xyz` is undefined)."
   },
   "undefined_variable_in_filter.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -447,6 +467,7 @@
     "notes": "Undefined variable hidden in the faq `filter` predicate \u2014 a non-`args` expression child field."
   },
   "undefined_variable_in_faq_key.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -467,6 +488,7 @@
     "notes": "Undefined variable hidden in the faq `key` child field \u2014 a non-`args` expression child field. The key is an `index` expression, so the single undefined reference is isolated."
   },
   "undefined_variable_in_template.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -481,6 +503,7 @@
     "notes": "Issue #396: a reachable template body reads an undeclared model variable. Report the reference defect on the authored expression field."
   },
   "undefined_variable_in_integral_bound.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -501,6 +524,7 @@
     "notes": "Undefined variable hidden in the integral `lower` bound \u2014 a non-`args` expression child field (the `upper` bound is the symmetric case; integration variable `s` is bound via `var`, `k` is declared)."
   },
   "undefined_variable_in_makearray_values.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -521,6 +545,7 @@
     "notes": "Undefined variable hidden in a makearray `values` entry \u2014 a non-`args` expression child field (makearray carries an empty `args`)."
   },
   "undefined_variable_in_template_bindings.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -541,6 +566,7 @@
     "notes": "Undefined variable hidden in an apply_expression_template `bindings` value \u2014 a non-`args` expression child field (the node carries an empty `args`; the template `negate` and its parameter `A_pre` are declared)."
   },
   "undefined_species_in_substrates.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -576,6 +602,7 @@
     "notes": "The reaction fixture was modernised from the pre-0.2 dict spelling of substrates/products ({\"NO\": 1}) to the schema array-of-{species,stoichiometry}: in the old shape the file was rejected at the SCHEMA layer for a malformed type and never reached the structural check it exists to pin. Audit 2026-07-14, finding F4."
   },
   "undefined_species_in_products.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -597,6 +624,7 @@
     "notes": "The reaction fixture was modernised from the pre-0.2 dict spelling of substrates/products ({\"NO\": 1}) to the schema array-of-{species,stoichiometry}: in the old shape the file was rejected at the SCHEMA layer for a malformed type and never reached the structural check it exists to pin. Audit 2026-07-14, finding F4."
   },
   "undefined_parameter_simple_rate.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -617,6 +645,7 @@
     "notes": "The reaction fixture was modernised from the pre-0.2 dict spelling of substrates/products ({\"NO\": 1}) to the schema array-of-{species,stoichiometry}: in the old shape the file was rejected at the SCHEMA layer for a malformed type and never reached the structural check it exists to pin. Audit 2026-07-14, finding F4."
   },
   "undefined_parameter_complex_rate.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -637,6 +666,7 @@
     "notes": "The reaction fixture was modernised from the pre-0.2 dict spelling of substrates/products ({\"NO\": 1}) to the schema array-of-{species,stoichiometry}: in the old shape the file was rejected at the SCHEMA layer for a malformed type and never reached the structural check it exists to pin. Audit 2026-07-14, finding F4."
   },
   "unresolved_scoped_ref_missing_system.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -653,6 +683,7 @@
     "is_valid": false
   },
   "variable_map_from_data_source.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -669,6 +700,7 @@
     "is_valid": false
   },
   "unresolved_scoped_ref_missing_variable.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -685,6 +717,7 @@
     "is_valid": false
   },
   "null_reaction_explicit_nulls.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -725,6 +758,7 @@
     "notes": "SCHEMA-LAYER REJECTION. This file is not schema-valid, so structural validation never runs on it and the structural findings it was written to pin are UNREACHABLE. They are recorded below under `structural_coverage_intended`. Restoring that coverage means MODERNISING the fixture to the current schema shape (esm-schema.json), not relaxing a checker. Audit 2026-07-14, finding F4."
   },
   "event_var_undeclared_affects.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -746,6 +780,7 @@
     "is_valid": false
   },
   "invalid_discrete_param_not_parameter.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -1120,6 +1155,7 @@
     "is_valid": false
   },
   "empty_required_arrays.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -1141,6 +1177,7 @@
     "notes": "Not a schema error. An empty authors array is valid, and an empty equations array is valid for a model with no state variables or whose dynamics live in subsystems (see tests/valid/units_conversions.esm and tests/valid/scoped_refs_coupling.esm). The defect here is the equation/unknown balance: a state variable with no defining equation, in a model with no subsystems."
   },
   "circular_coupling.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -1163,6 +1200,7 @@
     "is_valid": false
   },
   "circular_coupling_subsystem.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -1410,6 +1448,7 @@
     "notes": "The 'events' key is not valid on Model; use 'discrete_events' or 'continuous_events' instead."
   },
   "reaction_undefined_species.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -1444,6 +1483,7 @@
     "is_valid": false
   },
   "reserved_variable_name_observed.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -1460,6 +1500,7 @@
     "notes": "The reported shape (issue #200): an OBSERVED unknown named `t`. The declaration never wins \u2014 `t` is implicitly declared in every model's expression scope (esm-spec \u00a74.9.1), so a bare model reports the observed as having no defining expression and a mounted one silently hands every reader the SIMULATION TIME. The finding pins at the DECLARATION, not at the readers: the declaration is the single node that carries the defect, and the readers are all correct."
   },
   "reserved_variable_name_parameter.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -1485,6 +1526,7 @@
     "notes": "Both globally-scoped names of esm-spec \u00a74.9.1 in one file, so a binding that covers only the independent variable is caught. Spatial coordinate names (`x`, `y`, `lon`, \u2026) are deliberately NOT in this set \u2014 they resolve as coordinates only in a coordinate position (\u00a711.4), and `tests/valid/units_dimensional_analysis.esm` declares `x` as an ordinary position variable."
   },
   "reserved_variable_name_renamed_independent.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -1501,6 +1543,7 @@
     "notes": "The reserved name FOLLOWS `domain.independent_variable` (default `\"t\"`), the same set \u00a74.3.1's `reserved_index_symbol` binder rule follows, so the two cannot drift. This document renames it to `s`, which both reserves `s` and FREES `t`; the free half is pinned by the valid twin `tests/valid/independent_variable_renamed.esm`. A binding that hard-codes the literal `\"t\"` fails one of the two."
   },
   "reserved_variable_name_species.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -1526,6 +1569,7 @@
     "notes": "A reaction system's `species` and `parameters` maps declare symbols of the derived ODE system exactly as `models[M].variables` does (esm-spec \u00a77.4), so the \u00a74.9.1.1 rule covers all three declaration maps."
   },
   "reserved_variable_name_subsystem.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -1542,6 +1586,7 @@
     "notes": "A subsystem is a model (esm-spec \u00a74.7), so its `variables` map is a declaration map and \u00a74.9.1.1 applies to it unchanged. This is the shape issue #200 was reported in \u2014 a MOUNTED subsystem, where every reader of `t` silently received the simulation clock. Pinned so a binding that walks only top-level `models` is caught."
   },
   "subsystem_ref_not_found.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -1558,6 +1603,7 @@
     "is_valid": false
   },
   "subsystem_ref_ambiguous.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2113,6 +2159,7 @@
     "notes": "SCHEMA-LAYER REJECTION. This file is not schema-valid, so structural validation never runs on it and the structural findings it was written to pin are UNREACHABLE. They are recorded below under `structural_coverage_intended`. Restoring that coverage means MODERNISING the fixture to the current schema shape (esm-schema.json), not relaxing a checker. Audit 2026-07-14, finding F4."
   },
   "domain_unit_mismatch_identity.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2124,6 +2171,7 @@
     "notes": "Flatten-level invalid (esm-spec \u00a74.7.6). The document is SCHEMA-VALID (a variable_map identity coupling with declared units is legal schema) and validate()-clean \u2014 no binding's validate() checks cross-binding coupling units \u2014 so schema-only bindings (TypeScript, Go) accept it (is_valid: true) and their invalid-fixture loops read `resolver_only` and assert schema acceptance. Lives under tests/invalid/coupling/. A variable_map coupling entry with transform=='identity' between two variables whose DECLARED units are both present, non-empty, and DIFFERENT (SystemA.temperature='K' vs SystemB.temperature='degC') MUST be rejected at flatten() with the DomainUnitMismatch flatten error (Julia: DomainUnitMismatchError, raised by _check_variable_map_units in coupling_apply.jl; Rust: FlattenError::DomainUnitMismatch; Python: DomainUnitMismatchError). Matching or absent units are legal (see the positive control tests/valid/coupling_variable_map_identity_units_match.esm). `param_to_var` and `conversion_factor` transforms are exempt. DECISION 2026-07-15: this is a REAL BINDING GAP, not a misfiled fixture. The defect is decidable STATICALLY from this one document -- no evaluation, no solver, no runtime data, no other file. `validate()` MUST catch it. Contrast the genuinely resolver-only pins (template_import_cycle, metaparameter_unbound), which need the IMPORT GRAPH: they must read other files to decide. Per CONFORMANCE_SPEC \u00a77.1.2 `resolver_only` means 'rejected only by an evaluator/resolver a schema-only binding does not run' -- and a check that compares two declared literals is not an evaluator. Kept `resolver_only` ONLY until the five bindings implement the check; promote to a structural pin then. `units_coupling_mismatch.esm` already pins a coupling-unit defect structurally; this is the same class and belongs in the same place."
   },
   "units_incompatible_assignment.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2140,6 +2188,7 @@
     "is_valid": false
   },
   "units_inconsistent_addition.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2157,6 +2206,7 @@
     "is_valid": false
   },
   "units_gamma_dimensioned.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2186,6 +2236,7 @@
     "notes": "gamma / loggamma (esm-spec \u00a74.2) are strict transcendentals: a dimensional argument is a provable inconsistency (\u0393(kg) has no meaning). Julia's validator reports both findings; the other bindings follow the same rule."
   },
   "units_invalid_logarithm.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2203,6 +2254,7 @@
     "is_valid": false
   },
   "units_inconsistent_subtraction.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2220,6 +2272,7 @@
     "is_valid": false
   },
   "units_invalid_exponent.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2237,6 +2290,7 @@
     "is_valid": false
   },
   "units_invalid_derivative.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2257,6 +2311,7 @@
     "is_valid": false
   },
   "units_gradient_operator_mismatch.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2275,6 +2330,7 @@
     "notes": "The ONLY pinned finding is the bad_sum addition mismatch ('m' + 'kg'), an ordinary \u00a74.8.3 provable-mismatch. The grad over coordinate 'x' (declared WITHOUT units) is DELIBERATELY NOT flagged: `grad`/`div`/`laplacian` are open-tier rewrite-target sugar with no dimensional rule (\u00a74.8.3 'any other op'), so their result dimension is UNDETERMINABLE until lowered and a checker MUST report `unknown` and skip (\u00a74.8.4), never invent a coordinate-divided dimension. This fixture now GUARDS that despecialization: a binding that re-adds a bespoke gradient-units rule (emitting a `unit_inconsistency` at /models/SpatialModel/equations/0) is regressing and the harness must go red. (Historically the bindings hand-rolled a grad-over-coordinate divide rule; it was removed when grad/div/laplacian were demoted to ordinary rewrite-target match keys \u2014 see esm-spec \u00a74.2.)"
   },
   "units_mixed_dimensional_operations.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2304,6 +2360,7 @@
     "notes": "Demonstrates two independent unit inconsistencies (addition of incompatible units, and transcendental function on dimensional argument) in one fixture. Validators may surface one or both depending on coverage; Python's validator currently only surfaces the addition case, while Julia/Rust/TS/Go also surface the transcendental case."
   },
   "units_parameter_default_mismatch.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2322,6 +2379,7 @@
     "notes": "Parameter declares units='K' but supplies default_units='degC'. Python's validator flags any difference between the declared and default unit identities (including same-dimension mismatches like K vs degC and dimensionally incompatible pairs like K vs kg). Julia/Rust/TS/Go currently accept the default_units field in the schema but do not yet emit this check \u2014 follow-up beads required for full cross-language support."
   },
   "units_reaction_rate_expression_mismatch.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2333,6 +2391,7 @@
     "is_valid": false
   },
   "units_reaction_rate_mismatch.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2370,6 +2429,7 @@
     "notes": "Observed variable declared in Pa is assigned '50000 * p_atm' where p_atm is in atm; dimensions match but the numeric scale factor should be 101325 Pa/atm. Python's validate() (units.UnitValidator._check_conversion_factor) detects linear-scale conversion errors by comparing the numeric literal in a '*' expression against pint's computed conversion factor. Affine conversions (e.g., degC\u2192K) are excluded. Julia/Rust/TS/Go currently accept the file without this error \u2014 follow-up beads required for full cross-language support."
   },
   "units_dimensional_constant_error.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2388,6 +2448,8 @@
     "notes": "The ideal gas constant 'R' is declared with units 'kcal/mol' \u2014 missing the temperature dimension \u2014 so the computed dimensions of 'n*R*T' in 'gas_law_calculation' do not match the canonical energy dimension expected from P*V = n*R*T. Python's validator pattern-matches a small registry of well-known constants (R, k_B, N_A) and flags dimensional (not numerical) mismatches at the first usage site. Julia/Rust/TS/Go currently do not implement this check \u2014 follow-up beads required for full cross-language support."
   },
   "undeclared_from_name.esm": {
+    "reference": "lean",
+    "lean_also": [{"code": "undefined_index_set", "path": "/models/UndeclaredFrom/equations/0/rhs"}],
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2399,6 +2461,7 @@
     "notes": "Resolver-level invalid (bead ess-my4.1.6; RFC semiring-faq-unified-ir \u00a75.2). The faq `ranges` entry references { \"from\": \"ghost_cells\" }, a name absent from the model `index_sets` registry (which declares only \"cells\"). The document is SCHEMA-VALID, so schema-only bindings (TypeScript, Go) accept it (is_valid: true) \u2014 their invalid-fixture loops read `resolver_only` and assert schema acceptance instead of rejection. The evaluating bindings reject the undeclared name: Julia build_evaluator -> TreeWalkError E_TREEWALK_UNDECLARED_INDEX_SET; Rust resolve_aggregate_ranges -> CompileError::InterpreterBuildError; Python build_reference_graph -> ReferenceResolutionError E_REF_UNDECLARED_INDEX_SET. NEGATIVE CONTROL for issue #185: this fixture DECLARES a registry (`cells`), so the `from` name is resolved against it at validate() and the rejection stands. A document that declares NO `index_sets` at all is instead a \u00a79.7.10 / \u00a76.6.6 discretization-agnostic leaf whose sets arrive by injection, and `undefined_index_set` is deferred for it (CONFORMANCE_SPEC \u00a75.6.4; positive control tests/conformance/expression_templates/inject_agnostic_faq/fixture.esm)."
   },
   "template_from_param_undeclared.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2410,6 +2473,7 @@
     "notes": "A template parameter standing for a faq `ranges` `from` (esm-spec 9.6.1) is bound to `ghost_cells`, which names no declared index set; the expanded range is refused exactly as undeclared_from_name.esm is, with undefined_index_set at the call site. Schema-valid, so the schema-only bindings (TypeScript, Go) accept it, as they accept that fixture."
   },
   "ragged_values_not_gathered_template.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2421,6 +2485,7 @@
     "notes": "Issue #396: two levels of template references still read only the position. The matching valid control gathers the member inside the innermost template."
   },
   "ragged_values_factor_collision.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2432,6 +2497,7 @@
     "notes": "Issue #397. The subtree's mesh.parentMember is a separate factor and its suffix does not satisfy the local parentMember gather."
   },
   "ragged_values_qualified_factor_collision.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2443,6 +2509,7 @@
     "notes": "A ragged factor named by its full path cannot be read by gathering from a different array with the same scoped suffix."
   },
   "ragged_values_not_gathered.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2454,6 +2521,7 @@
     "notes": "Structural invalid (issue #259; esm-spec \u00a74.3.1 \"Ragged ranges\"; CONFORMANCE_SPEC \u00a75.6.4). The `faq` ranges `j` over the ragged index set `members_of_parent`, but its body `index(flatValue, j)` never reads the set's `values` array `parentMember`. A ragged range symbol binds the POSITION k in 1..offsets[parent], not a member, so the body reads positions 1..offsets[i] of the flat payload (10, 30, 60) where the author meant each parent's own members (10, 50, 150). SCHEMA-VALID, and it evaluated without complaint before this code existed. Decidable from the single document, so every binding's validate() rejects it with `ragged_values_not_gathered` at the containing field. Positive control: tests/valid/faq/ragged_member_gather.esm (padded [parent, max length] `values`, explicit `index(parentMember, i, j)` gather)."
   },
   "continuous_relational_node.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2465,6 +2533,7 @@
     "notes": "Cadence-partition-level invalid (bead ess-my4.3.11; RFC semiring-faq-unified-ir \u00a76.1, CONFORMANCE_SPEC.md \u00a75.7.6 guard 2). A value-invention `faq` (`distinct: true` under `bool_and_or`) whose integer `key` reads the `state` variable `u`, so the partition pass classifies the node CONTINUOUS (class = max over inputs) and guard 2 \u2014 no relational engine on the hot path \u2014 rejects it. Its key was a one-component `skolem` until esm 2.0.0; the codemod wrote it as the bare component. The document is SCHEMA-VALID, so schema-only bindings (TypeScript, Go) accept it. Contrast tests/valid/cadence/pure_topology.esm, where the keys read CONST mesh literals."
   },
   "float_join_key.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2476,6 +2545,7 @@
     "notes": "Resolver/build-time invalid (bead ess-my4.2.5; RFC semiring-faq-unified-ir \u00a75.3 / \u00a75.7 rule 1). The categorical index set `keys` declares FLOAT members [1.5, 2.5] used as a value-equality join key column. Floating-point join keys are forbidden because equality on a float repr is not portable across bindings (CONFORMANCE_SPEC.md \u00a75.5.1 rule 1). The document is SCHEMA-VALID \u2014 the schema's categorical `members` is an untyped array \u2014 so every binding, the schema-only ones (TypeScript, Go) included, reaches it through its structural pass; their invalid-fixture tests read build_time/ too. The evaluating bindings reject it at build: Rust Key::try_from_json -> FloatKeyError ('float \u2026 forbidden in a relational key'); Julia build_evaluator -> TreeWalkError (message names the float); Python simulate -> raises / success=False. Lives under tests/invalid/faq/build_time/. DECISION 2026-07-15: this is a REAL BINDING GAP, not a misfiled fixture. The defect is decidable STATICALLY from this one document -- no evaluation, no solver, no runtime data, no other file. `validate()` MUST catch it. Contrast the genuinely resolver-only pins (template_import_cycle, metaparameter_unbound), which need the IMPORT GRAPH: they must read other files to decide. Per CONFORMANCE_SPEC \u00a77.1.2 `resolver_only` means 'rejected only by an evaluator/resolver a schema-only binding does not run' -- and a check that compares two declared literals is not an evaluator. Kept `resolver_only` ONLY until the five bindings implement the check; promote to a structural pin then. The old code `FloatKeyError` was not a real diagnostic: CamelCase, and absent from both specs, where every legitimate code is snake_case and listed."
   },
   "null_in_key_column.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2487,6 +2557,7 @@
     "notes": "Resolver/build-time invalid (bead ess-my4.2.5; RFC semiring-faq-unified-ir \u00a75.3). The categorical index set `keys` declares members [\"x\", null]; emitting a NULL into a value-equality join key column is a front-end error surfaced at build time, never silently dropped (a null key is unmatchable and nulls never compare equal). The document is SCHEMA-VALID \u2014 the schema's categorical `members` is an untyped array \u2014 so every binding, the schema-only ones (TypeScript, Go) included, reaches it through its structural pass; their invalid-fixture tests read build_time/ too. The evaluating bindings reject it at build: Rust Key::try_from_json -> FloatKeyError ('unsupported relational key component null'); Julia build_evaluator -> TreeWalkError (message names null); Python simulate -> raises / success=False. Lives under tests/invalid/faq/build_time/. DECISION 2026-07-15: this is a REAL BINDING GAP, not a misfiled fixture. The defect is decidable STATICALLY from this one document -- no evaluation, no solver, no runtime data, no other file. `validate()` MUST catch it. Contrast the genuinely resolver-only pins (template_import_cycle, metaparameter_unbound), which need the IMPORT GRAPH: they must read other files to decide. Per CONFORMANCE_SPEC \u00a77.1.2 `resolver_only` means 'rejected only by an evaluator/resolver a schema-only binding does not run' -- and a check that compares two declared literals is not an evaluator. Kept `resolver_only` ONLY until the five bindings implement the check; promote to a structural pin then. The old code was `FloatKeyError` -- WRONG: the offending member is NULL, not a float. Two different defects were pinned under one bogus code."
   },
   "self_join_three_ranges_ambiguous.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2498,6 +2569,7 @@
     "notes": "Three ranges -- a, b, c -- all draw {from: rows}, and the key column `row_prior` is a declared 1-D variable over `rows`, so its axis names THREE candidate range symbols while the pair says nothing about which two the clause gates. The default side assignment is defined for exactly TWO candidates; at three, taking two would be a guess, and a guess here returns the wrong neighbour's value rather than a failure. No `syms`, which is the spelling that resolves it. Self-join SIDE rejection (CONFORMANCE_SPEC.md \u00a75.5.8 \"Two ranges over one index set\"). The rule is stated about the DOCUMENT, not about where any one implementation resolves a join: a join key's range symbol comes from an index set -- named outright, or the sole axis of the declared 1-D variable that names it -- and the node's `ranges`, the document `index_sets`, the variable shapes and the clause are all in this one file. Decidable STATICALLY: no evaluation, no solver, no runtime data, no other file. `validate()` MUST reject it in EVERY binding, which is why it is pinned here rather than in per-binding tests. SCHEMA-VALID -- the schema cannot express \"this key's axis is drawn by more than one range\" -- so the schema-only bindings must reach it through their structural pass like the evaluating ones. Lives under tests/invalid/faq/build_time/ beside float_join_key.esm and null_in_key_column.esm, whose pins have the same shape and the same rationale."
   },
   "self_join_index_set_key_ambiguous.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2509,6 +2581,7 @@
     "notes": "The left key is the literal string `rows` -- the index set itself -- and both `a` and `b` draw it. Unlike a DATA COLUMN, whose axis is a property of the column and not of the clause, a key naming an index set can already say which side it means by naming the RANGE SYMBOL instead, so the default side assignment deliberately does NOT apply here at two candidates or at any number. Adding the self-join capability must not remove a diagnostic: were the default applied, the left key would resolve to `a`, the pair would compare `a`'s key with itself, and the clause would drop as a tautology -- a 25-term ungated product reported as a number. Self-join SIDE rejection (CONFORMANCE_SPEC.md \u00a75.5.8 \"Two ranges over one index set\"). The rule is stated about the DOCUMENT, not about where any one implementation resolves a join: a join key's range symbol comes from an index set -- named outright, or the sole axis of the declared 1-D variable that names it -- and the node's `ranges`, the document `index_sets`, the variable shapes and the clause are all in this one file. Decidable STATICALLY: no evaluation, no solver, no runtime data, no other file. `validate()` MUST reject it in EVERY binding, which is why it is pinned here rather than in per-binding tests. SCHEMA-VALID -- the schema cannot express \"this key's axis is drawn by more than one range\" -- so the schema-only bindings must reach it through their structural pass like the evaluating ones. Lives under tests/invalid/faq/build_time/ beside float_join_key.esm and null_in_key_column.esm, whose pins have the same shape and the same rationale."
   },
   "self_join_syms_unknown_symbol.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2520,6 +2593,7 @@
     "notes": "`syms` is the author's answer to the one question a pair of column names cannot settle -- which range symbol each side is read at -- so both entries MUST be keys of this faq's `ranges`. Here the right entry is `zzz`, which the node does not bind. Left unchecked, the right key resolves to no symbol at all and RFC \u00a75.3's degenerate-positional rule silently DROPS the pair: an ungated full product, reported as a number rather than as a failure. Self-join SIDE rejection (CONFORMANCE_SPEC.md \u00a75.5.8 \"Two ranges over one index set\"). The rule is stated about the DOCUMENT, not about where any one implementation resolves a join: a join key's range symbol comes from an index set -- named outright, or the sole axis of the declared 1-D variable that names it -- and the node's `ranges`, the document `index_sets`, the variable shapes and the clause are all in this one file. Decidable STATICALLY: no evaluation, no solver, no runtime data, no other file. `validate()` MUST reject it in EVERY binding, which is why it is pinned here rather than in per-binding tests. SCHEMA-VALID -- the schema cannot express \"this key's axis is drawn by more than one range\" -- so the schema-only bindings must reach it through their structural pass like the evaluating ones. Lives under tests/invalid/faq/build_time/ beside float_join_key.esm and null_in_key_column.esm, whose pins have the same shape and the same rationale."
   },
   "join_key_kind_derived_index_set.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2531,6 +2605,7 @@
     "notes": "The key names the derived index set `emis_src_cells`, which the range `d` draws. Join key kind refusal (CONFORMANCE_SPEC.md \u00a75.5.8 `join_key_kind`, ruling formal/QUESTIONS.md Q-116, 2026-12-19). A key that names a range over a RAGGED or DERIVED index set directly -- its loop symbol, or the index set's name -- has no agreed key value per position: a ragged position repeats across parent rows, and a derived position is not its member. Decidable STATICALLY from this one document (the node's `ranges` and the document `index_sets`), so `validate()` MUST reject it in EVERY binding; an evaluating binding's build refuses it under the same code. The admitted spellings are a declared data column over the range, such as the derived set's `member_factor` (it compares its stored values; tests/conformance/static_array_semantics/fixtures/member_factor_join_key.esm), and the explicit filter (`index(src_cell_of_ppl, d) == j`, `index(values, i, k) == j`). Lives under tests/invalid/faq/build_time/ beside the self-join side refusals, whose pins have the same shape."
   },
   "join_key_kind_inherited_set_name.esm": {
+    "reference": "lean",
     "is_valid": false,
     "schema_errors": [],
     "structural_errors": [
@@ -2542,6 +2617,7 @@
     "notes": "The direct key names a derived index set called constructor, which is not a declared loop symbol."
   },
   "join_key_kind_ragged_symbol.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2553,6 +2629,7 @@
     "notes": "The key is the loop symbol `k` of a ragged range over `row_members` (of `i`). Join key kind refusal (CONFORMANCE_SPEC.md \u00a75.5.8 `join_key_kind`, ruling formal/QUESTIONS.md Q-116, 2026-12-19). A key that names a range over a RAGGED or DERIVED index set directly -- its loop symbol, or the index set's name -- has no agreed key value per position: a ragged position repeats across parent rows, and a derived position is not its member. Decidable STATICALLY from this one document (the node's `ranges` and the document `index_sets`), so `validate()` MUST reject it in EVERY binding; an evaluating binding's build refuses it under the same code. The admitted spellings are a declared data column over the range, such as the derived set's `member_factor` (it compares its stored values; tests/conformance/static_array_semantics/fixtures/member_factor_join_key.esm), and the explicit filter (`index(src_cell_of_ppl, d) == j`, `index(values, i, k) == j`). Lives under tests/invalid/faq/build_time/ beside the self-join side refusals, whose pins have the same shape."
   },
   "ic_in_reaction_system.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2568,6 +2645,7 @@
     ]
   },
   "import_cycle_a.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -2576,6 +2654,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a79.7, RFC template-library-imports). The document is SCHEMA-VALID \u2014 the \u00a79.7 constructs are legal schema \u2014 so schema-only bindings (TypeScript, Go) accept it (is_valid: true); their invalid-fixture loops read `resolver_only` and assert schema acceptance. Resolving bindings reject it at load with the stable diagnostic in `resolver_error_code` (Julia: ExpressionTemplateError). Lives under tests/invalid/template_imports/. import_cycle_a.esm imports import_cycle_b.esm which imports import_cycle_a.esm: an import-graph cycle over canonical paths (esm-spec \u00a79.7.2). Loading EITHER file fails with template_import_cycle."
   },
   "import_cycle_b.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -2584,6 +2663,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a79.7, RFC template-library-imports). The document is SCHEMA-VALID \u2014 the \u00a79.7 constructs are legal schema \u2014 so schema-only bindings (TypeScript, Go) accept it (is_valid: true); their invalid-fixture loops read `resolver_only` and assert schema acceptance. Resolving bindings reject it at load with the stable diagnostic in `resolver_error_code` (Julia: ExpressionTemplateError). Lives under tests/invalid/template_imports/. The other half of the import_cycle_a.esm cycle; loading either file reports template_import_cycle (esm-spec \u00a79.7.2)."
   },
   "import_not_library.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -2592,6 +2672,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a79.7, RFC template-library-imports). The document is SCHEMA-VALID \u2014 the \u00a79.7 constructs are legal schema \u2014 so schema-only bindings (TypeScript, Go) accept it (is_valid: true); their invalid-fixture loops read `resolver_only` and assert schema acceptance. Resolving bindings reject it at load with the stable diagnostic in `resolver_error_code` (Julia: ExpressionTemplateError). Lives under tests/invalid/template_imports/. The import ref targets ../../valid/model_only.esm, a component (model) file \u2014 not a pure template-library file (no top-level expression_templates; esm-spec \u00a79.7.1)."
   },
   "subsystem_ref_is_library.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -2600,6 +2681,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a79.7, RFC template-library-imports). The document is SCHEMA-VALID \u2014 the \u00a79.7 constructs are legal schema \u2014 so schema-only bindings (TypeScript, Go) accept it (is_valid: true); their invalid-fixture loops read `resolver_only` and assert schema acceptance. Resolving bindings reject it at load with the stable diagnostic in `resolver_error_code` (Julia: ExpressionTemplateError). Lives under tests/invalid/template_imports/. A \u00a74.7 subsystem ref targets ../../valid/template_import_lib.esm, a template-library file. The two reference mechanisms are disjoint (esm-spec \u00a79.7.1): libraries are imported via expression_template_imports, never included as subsystems."
   },
   "root_templates_with_models.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -2608,6 +2690,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a79.7.1). The document is SCHEMA-VALID \u2014 the schema requires only one of the payload keys and does not make top-level `expression_templates` exclusive of `models` \u2014 so schema-only bindings (TypeScript, Go) accept it at the schema layer (is_valid: true); their invalid-fixture loops read `resolver_only` and assert schema acceptance. Every binding rejects it at load with the stable diagnostic in `resolver_error_code` (Julia: ExpressionTemplateError). Lives under tests/invalid/template_imports/. Top-level `expression_templates` is the payload of a template-library file, which MUST NOT declare `models`, `reaction_systems`, `data_sources`, `coupling`, or `domain` (esm-spec \u00a79.7.1); this document declares `models` and `domain` beside it. Rewrite rules are component-local (\u00a79.6.3 constraint 4), so the top-level `double` template would be visible to no component: before the check it loaded cleanly with the template silently inert. The import-edge form of the same purity rule is `template_import_not_library` (import_not_library.esm)."
   },
   "import_name_conflict.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -2616,6 +2699,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a79.7, RFC template-library-imports). The document is SCHEMA-VALID \u2014 the \u00a79.7 constructs are legal schema \u2014 so schema-only bindings (TypeScript, Go) accept it (is_valid: true); their invalid-fixture loops read `resolver_only` and assert schema acceptance. Resolving bindings reject it at load with the stable diagnostic in `resolver_error_code` (Julia: ExpressionTemplateError). Lives under tests/invalid/template_imports/. The model imports template_import_lib.esm (which declares n_cells with body \"N\") and locally declares n_cells with body 2 \u2014 a same-name, non-deep-equal import/local collision (esm-spec \u00a79.7.4)."
   },
   "import_unknown_only.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -2624,6 +2708,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a79.7, RFC template-library-imports). The document is SCHEMA-VALID \u2014 the \u00a79.7 constructs are legal schema \u2014 so schema-only bindings (TypeScript, Go) accept it (is_valid: true); their invalid-fixture loops read `resolver_only` and assert schema acceptance. Resolving bindings reject it at load with the stable diagnostic in `resolver_error_code` (Julia: ExpressionTemplateError). Lives under tests/invalid/template_imports/. The import's `only` array names does_not_exist, a template the target library does not declare (esm-spec \u00a79.7.2)."
   },
   "index_set_conflict.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -2632,6 +2717,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a79.7, RFC template-library-imports). The document is SCHEMA-VALID \u2014 the \u00a79.7 constructs are legal schema \u2014 so schema-only bindings (TypeScript, Go) accept it (is_valid: true); their invalid-fixture loops read `resolver_only` and assert schema acceptance. Resolving bindings reject it at load with the stable diagnostic in `resolver_error_code` (Julia: ExpressionTemplateError). Lives under tests/invalid/template_imports/. The document's own index_sets.cells (interval, size 4) collides with the imported library's cells (interval, size N) \u2014 non-deep-equal merge (esm-spec \u00a79.7.5)."
   },
   "makearray_region_inverted.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -2640,6 +2726,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a74.3.2 'Empty and inverted bounds' / \u00a79.6.4). The document is SCHEMA-VALID \u2014 metaparameter expressions are legal in makearray region bound positions \u2014 so schema-only bindings (TypeScript, Go) accept it (is_valid: true); their invalid-fixture loops read `resolver_only` and assert schema acceptance. Resolving bindings reject it at load with the stable diagnostic in `resolver_error_code` (Julia: ExpressionTemplateError). Lives under tests/invalid/template_imports/. The \u00a79.6.8-style interior region [2, N-1] is instantiated at N = 1 (the metaparameter default), folding to [2, 0] \u2014 INVERTED (stop < start - 1). The canonical EMPTY bound [start, start-1] (e.g. [2, 1] at N = 2, see tests/valid/makearray_empty_region_min_extent.esm) is legal and contributes no elements; anything further inverted is a load-time error on the expanded, metaparameter-folded form."
   },
   "makearray_region_defect_order.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -2648,6 +2735,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a74.3.2 'Empty and inverted bounds'). The document is SCHEMA-VALID, so schema-only bindings accept it (is_valid: true). Resolving bindings reject it at load with the stable diagnostic in `resolver_error_code`. Lives under tests/invalid/template_imports/. One makearray carries two defective regions: [0, 2] (non-empty, starts below 1) and then [3, 1] (inverted). The first defective region in regions order decides, so the code is makearray_region_out_of_range; this pins the order every binding reports."
   },
   "makearray_region_out_of_range.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -2656,6 +2744,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a74.3.2 'Empty and inverted bounds' / \u00a79.6.4). The document is SCHEMA-VALID \u2014 metaparameter expressions are legal in makearray region bound positions \u2014 so schema-only bindings (TypeScript, Go) accept it (is_valid: true); their invalid-fixture loops read `resolver_only` and assert schema acceptance. Resolving bindings reject it at load with the stable diagnostic in `resolver_error_code`. Lives under tests/invalid/template_imports/. The face region [N-1, N-1] folds to [0, 0] at N = 1: a NON-EMPTY region whose start is below 1, so it names a position the 1-based assembled array does not have. Checked where and when makearray_region_inverted is, on the expanded, metaparameter-folded form. An empty region with a start below 1 is not refused."
   },
   "subsystem_index_set_conflict.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -2664,6 +2753,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a74.7 'Index-set merge'). The document is SCHEMA-VALID \u2014 a subsystem ref and top-level index_sets are both legal schema \u2014 so schema-only bindings (TypeScript, Go) accept it (is_valid: true); their invalid-fixture loops read `resolver_only` and assert schema acceptance. Resolving bindings reject it at load with the stable diagnostic in `resolver_error_code` (Julia: ExpressionTemplateError). Lives under tests/invalid/template_imports/. The document's own index_sets.cells (interval, size 7) collides with the mounted subsystem file's cells (interval, size 5) from ../../valid/subsystem_mesh_lib.esm: a referenced subsystem file's top-level index_sets merge into the importing document's registry (deep-equal idempotent, mirroring \u00a79.7.5), so the size disagreement is a load-time error instead of the importer's declaration silently winning."
   },
   "toplevel_ref_index_set_conflict.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -2672,6 +2762,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a74.7 'Index-set merge', 'Two mount forms, one mechanism'). The top-level `models.<k>` twin of subsystem_index_set_conflict.esm. The document is SCHEMA-VALID, so a binding that only checks the schema accepts it (is_valid: true); the invalid-fixture loops read `resolver_only` and assert schema acceptance. Resolving bindings reject it at load with the stable diagnostic in `resolver_error_code`. Lives under tests/invalid/template_imports/. The document's own index_sets.cells (interval, size 7) collides with cells (interval, size 5) from ../../valid/subsystem_mesh_lib.esm, mounted through a top-level models.M {ref} instead of a subsystems entry. A binding that merges a mounted leaf's axes at one attachment point but not the other passes one fixture of the pair and fails the other."
   },
   "mount_forwarded_axis_size_conflict.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -2680,6 +2771,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a74.7 'Index-set merge'). The size-disagreement companion of tests/valid/mount_forwarded_axis_toplevel_beside_nested.esm (issue #236). The document is SCHEMA-VALID, so a binding that only checks the schema accepts it (is_valid: true); the invalid-fixture loops read `resolver_only` and assert schema acceptance. Resolving bindings reject it at load with the stable diagnostic in `resolver_error_code`. Lives under tests/invalid/template_imports/. The same grid-library axis `lev`, sized by a forwarded metaparameter NLEV, arrives through a top-level `models.A` mount closed at 59 and through a nested `subsystems.col` mount bound to NLEV = 4. Both contributions are concrete and disagree, so the merge refuses with subsystem_index_set_conflict. It is not template_import_index_set_conflict, which is what a binding that merges the top-level contribution unfolded reports."
   },
   "mount_rename_unknown_index_set.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -2688,6 +2780,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a74.7 'Mount-edge index-set renaming'). The document is SCHEMA-VALID \u2014 `index_set_rename` is a legal SubsystemRef field and its value is a string\u2192string object \u2014 so schema-only bindings accept it (is_valid: true); their invalid-fixture loops read `resolver_only` and assert schema acceptance. Resolving bindings reject it at load with the stable diagnostic in `resolver_error_code`. The mount edge renames 'celsl', a misspelling of the mounted mesh file's 'cells': a mount-edge rename never invents names (the \u00a79.7.7 rule at a component-mount edge), so the typo must fail loudly at the edge that authored it rather than silently renaming nothing."
   },
   "mount_rename_unknown_index_set_toplevel.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -2696,6 +2789,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a74.7 'Mount-edge index-set renaming', 'Where it applies'). The top-level `models.<k>` twin of mount_rename_unknown_index_set.esm. The document is SCHEMA-VALID \u2014 `index_set_rename` is a legal SubsystemRef field at either attachment point and its value is a string\u2192string object \u2014 so a binding that only checks the schema accepts it (is_valid: true); the invalid-fixture loops read `resolver_only` and assert schema acceptance. Resolving bindings reject it at load with the stable diagnostic in `resolver_error_code`. The mount edge renames 'celsl', a misspelling of the mounted mesh file's 'cells'. The point of the pair is that the two mount forms are one mechanism: a binding that applies the field at a subsystems.<k> edge but ignores it at a top-level models.<k> edge passes the first fixture and fails this one."
   },
   "body_apply_cycle.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -2704,6 +2798,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a79.7, RFC template-library-imports). The document is SCHEMA-VALID \u2014 the \u00a79.7 constructs are legal schema \u2014 so schema-only bindings (TypeScript, Go) accept it (is_valid: true); their invalid-fixture loops read `resolver_only` and assert schema acceptance. Resolving bindings reject it at load with the stable diagnostic in `resolver_error_code` (Julia: ExpressionTemplateError). Lives under tests/invalid/template_imports/. Templates t_a and t_b reference each other from their bodies: a cycle in the \u00a79.7.3 registration-time body-composition DAG. (Redefined by the template-library RFC: acyclic body references are legal and inlined at load; only CYCLES are rejected.)"
   },
   "body_chain_too_deep.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -2712,6 +2807,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a79.7, RFC template-library-imports). The document is SCHEMA-VALID \u2014 the \u00a79.7 constructs are legal schema \u2014 so schema-only bindings (TypeScript, Go) accept it (is_valid: true); their invalid-fixture loops read `resolver_only` and assert schema acceptance. Resolving bindings reject it at load with the stable diagnostic in `resolver_error_code` (Julia: ExpressionTemplateError). Lives under tests/invalid/template_imports/. GENERATED fixture: a 65-template body-reference chain c_01 -> ... -> c_65. The longest chain (counted in templates) exceeds MAX_TEMPLATE_EXPANSION_DEPTH = 64 (esm-spec \u00a79.7.3); a 64-template chain is legal."
   },
   "metaparameter_unbound.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -2720,6 +2816,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a79.7, RFC template-library-imports). The document is SCHEMA-VALID \u2014 the \u00a79.7 constructs are legal schema \u2014 so schema-only bindings (TypeScript, Go) accept it (is_valid: true); their invalid-fixture loops read `resolver_only` and assert schema acceptance. Resolving bindings reject it at load with the stable diagnostic in `resolver_error_code` (Julia: ExpressionTemplateError). Lives under tests/invalid/template_imports/. Metaparameter NX declares no default and nothing binds it (no import edge, no subsystem edge, no loader-API binding): still open after all \u00a79.7.6 binding sites."
   },
   "metaparameter_inexact_division.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -2728,6 +2825,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a79.7, RFC template-library-imports). The document is SCHEMA-VALID \u2014 the \u00a79.7 constructs are legal schema \u2014 so schema-only bindings (TypeScript, Go) accept it (is_valid: true); their invalid-fixture loops read `resolver_only` and assert schema acceptance. Resolving bindings reject it at load with the stable diagnostic in `resolver_error_code` (Julia: ExpressionTemplateError). Lives under tests/invalid/template_imports/. index_sets.half.size = NX / 2 with NX defaulting to 5: metaparameter folding is exact 64-bit integer arithmetic and `/` MUST divide exactly (esm-spec \u00a79.7.6)."
   },
   "metaparameter_name_conflict.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -2736,6 +2834,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a79.7, RFC template-library-imports). The document is SCHEMA-VALID \u2014 the \u00a79.7 constructs are legal schema \u2014 so schema-only bindings (TypeScript, Go) accept it (is_valid: true); their invalid-fixture loops read `resolver_only` and assert schema acceptance. Resolving bindings reject it at load with the stable diagnostic in `resolver_error_code` (Julia: ExpressionTemplateError). Lives under tests/invalid/template_imports/. Metaparameter x collides with the model state variable x; a metaparameter name must not collide with any visible variable/parameter/species/index-set name \u2014 there is no shadowing (esm-spec \u00a79.7.6)."
   },
   "metaparameter_loop_symbol_conflict.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -2744,6 +2843,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a79.7, RFC template-library-imports). The document is SCHEMA-VALID \u2014 the \u00a79.7 constructs are legal schema \u2014 so schema-only bindings (TypeScript, Go) accept it (is_valid: true); their invalid-fixture loops read `resolver_only` and assert schema acceptance. Resolving bindings reject it at load with the stable diagnostic in `resolver_error_code` (Julia: ExpressionTemplateError). Lives under tests/invalid/template_imports/. Metaparameter i collides with the faq loop symbol i (a `ranges` key). Inside the faq body the bare string \"i\" is both the loop symbol and a spelling of the metaparameter, so no field-based skip rule can tell them apart; without the check the body closes to {\"op\": \"index\", \"args\": [\"u\", 11]}, a constant index outside the 3-cell axis. A metaparameter name must not collide with a loop symbol (a `ranges` key or `output_idx` entry of any Expression node, the esm-spec \u00a74.9.1.1 binder definition) (esm-spec \u00a79.7.6)."
   },
   "metaparameter_loop_symbol_conflict_import.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -2752,6 +2852,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a79.7, RFC template-library-imports). The document is SCHEMA-VALID \u2014 the \u00a79.7 constructs are legal schema \u2014 so schema-only bindings (TypeScript, Go) accept it (is_valid: true); their invalid-fixture loops read `resolver_only` and assert schema acceptance. Resolving bindings reject it at load with the stable diagnostic in `resolver_error_code` (Julia: ExpressionTemplateError). Lives under tests/invalid/template_imports/. Imports metaparameter_loop_symbol_conflict_lib.esm and closes its metaparameter i at the edge (`bindings`: {\"i\": 2}). The library's template body binds loop symbol i, which the edge instantiation would rewrite to 2; the collision is refused in the imported library's own scope, so closing the name at the edge does not bypass the check (esm-spec \u00a79.7.6)."
   },
   "metaparameter_loop_symbol_conflict_lib.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -2760,6 +2861,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a79.7, RFC template-library-imports). The document is SCHEMA-VALID \u2014 the \u00a79.7 constructs are legal schema \u2014 so schema-only bindings (TypeScript, Go) accept it (is_valid: true); their invalid-fixture loops read `resolver_only` and assert schema acceptance. Resolving bindings reject it at load with the stable diagnostic in `resolver_error_code` (Julia: ExpressionTemplateError). Lives under tests/invalid/template_imports/. A template library whose metaparameter i collides with the loop symbol i of its own template body. Refused on a standalone load and when imported (see metaparameter_loop_symbol_conflict_import.esm) (esm-spec \u00a79.7.6)."
   },
   "metaparameter_loop_symbol_conflict_mount.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -2768,6 +2870,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a79.7, RFC template-library-imports). The document is SCHEMA-VALID \u2014 the \u00a79.7 constructs are legal schema \u2014 so schema-only bindings (TypeScript, Go) accept it (is_valid: true); their invalid-fixture loops read `resolver_only` and assert schema acceptance. Resolving bindings reject it at load with the stable diagnostic in `resolver_error_code` (Julia: ExpressionTemplateError). Lives under tests/invalid/template_imports/. Mounts metaparameter_loop_symbol_conflict.esm as a subsystem and closes its metaparameter i at the mount edge (`bindings`: {\"i\": 2}). A mounted component resolves as a complete document in its own scope, where its metaparameter i collides with its own faq loop symbol i; the edge binding does not bypass the check (esm-spec \u00a79.7.6)."
   },
   "rename_unknown_name.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -2776,6 +2879,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a79.7, RFC template-import-renaming). The document is SCHEMA-VALID \u2014 the \u00a79.7 constructs are legal schema \u2014 so schema-only bindings (TypeScript, Go) accept it (is_valid: true); their invalid-fixture loops read `resolver_only` and assert schema acceptance. Resolving bindings reject it at load with the stable diagnostic in `resolver_error_code` (Julia: ExpressionTemplateError). Lives under tests/invalid/template_imports/. The edge's `rename` map names 'nope', which the target does not export at this edge (surviving exports = templates after `only`, index sets, metaparameters left open by `bindings`): renames never invent names (esm-spec \u00a79.7.7)."
   },
   "rebind_unknown_free_name.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -2784,6 +2888,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a79.7, RFC template-import-renaming). The document is SCHEMA-VALID \u2014 the \u00a79.7 constructs are legal schema \u2014 so schema-only bindings (TypeScript, Go) accept it (is_valid: true); their invalid-fixture loops read `resolver_only` and assert schema acceptance. Resolving bindings reject it at load with the stable diagnostic in `resolver_error_code` (Julia: ExpressionTemplateError). Lives under tests/invalid/template_imports/. The edge's `rebind` map names 'not_a_free_name', which does not occur free in the imported declarations: a rebind that binds nothing would silently leave the library's factor contract in force (esm-spec \u00a79.7.7)."
   },
   "rename_collision.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -2792,6 +2897,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a79.7, RFC template-import-renaming). The document is SCHEMA-VALID \u2014 the \u00a79.7 constructs are legal schema \u2014 so schema-only bindings (TypeScript, Go) accept it (is_valid: true); their invalid-fixture loops read `resolver_only` and assert schema acceptance. Resolving bindings reject it at load with the stable diagnostic in `resolver_error_code` (Julia: ExpressionTemplateError). Lives under tests/invalid/template_imports/. Two exported template names (area, perim) both renamed to 'geom' at one edge: a rename-target collision within one namespace (esm-spec \u00a79.7.7)."
   },
   "rename_invalid_identifier.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -2800,6 +2906,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a79.7, RFC template-import-renaming). The document is SCHEMA-VALID \u2014 the \u00a79.7 constructs are legal schema \u2014 so schema-only bindings (TypeScript, Go) accept it (is_valid: true); their invalid-fixture loops read `resolver_only` and assert schema acceptance. Resolving bindings reject it at load with the stable diagnostic in `resolver_error_code` (Julia: ExpressionTemplateError). Lives under tests/invalid/template_imports/. The edge's `prefix` '9 bad' is not a valid dotted identifier (segments [A-Za-z_][A-Za-z0-9_]* joined by single dots); the grammar is resolver-enforced so the diagnostic is cross-binding uniform (esm-spec \u00a79.7.7)."
   },
   "unparseable_unit.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2816,6 +2923,7 @@
     "notes": "POLICY REVERSAL. This fixture used to live in tests/valid pinning the OPPOSITE contract (\"an unparseable unit is a warning; is_valid stays true\"). The units severity contract is now: a PROVABLE dimensional mismatch is a hard error; an unresolvable/unreal unit string is a hard error (`unit_parse_error`); only a GENUINELY UNDETERMINABLE dimension (symbolic exponent, an op with no dimensional rule) is a warning, reported as \"unknown\" and skipped \u2014 never assumed dimensionless. See esm-spec \u00a74.8. Bindings whose unit registry is incomplete must extend the registry, not downgrade the severity: TypeScript currently reports this as an `analysis` warning and accepts the file (quarantined in conformance.test.ts)."
   },
   "undefined_variable_in_observed_expression.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2834,6 +2942,7 @@
     "notes": " Pointer repointed for 1.0.0: `z`/`clip` used to be defined by a `variables[v].expression` field, so the defect sat there; the definition is now an EQUATION, and CONFORMANCE_SPEC 7.1.2 requires the pointer to name where the defect actually is."
   },
   "undefined_variable_in_guesses.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2851,6 +2960,7 @@
     "is_valid": false
   },
   "undefined_variable_in_initialization_equation.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2868,6 +2978,7 @@
     "is_valid": false
   },
   "undefined_variable_in_continuous_event_condition.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2885,6 +2996,7 @@
     "is_valid": false
   },
   "undefined_variable_in_continuous_event_affect.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2902,6 +3014,7 @@
     "is_valid": false
   },
   "undefined_variable_in_reaction_system_continuous_event_condition.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2919,6 +3032,7 @@
     "is_valid": false
   },
   "undefined_variable_in_discrete_event_trigger.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2936,6 +3050,7 @@
     "is_valid": false
   },
   "undefined_variable_in_discrete_event_affect.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2953,6 +3068,7 @@
     "is_valid": false
   },
   "undefined_variable_in_assertion_reference.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2970,6 +3086,7 @@
     "is_valid": false
   },
   "undefined_variable_in_reaction_system_constraint_equation.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -2989,6 +3106,7 @@
     "is_valid": false
   },
   "undefined_variable_in_reaction_system_discrete_event_trigger.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3006,6 +3124,7 @@
     "is_valid": false
   },
   "undefined_variable_in_assertion_variable.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3023,6 +3142,7 @@
     "is_valid": false
   },
   "unknown_override_key_parameter_overrides.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3038,6 +3158,7 @@
     "is_valid": false
   },
   "unknown_override_key_initial_conditions.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3053,6 +3174,7 @@
     "is_valid": false
   },
   "unknown_override_key_reaction_system.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3068,6 +3190,7 @@
     "is_valid": false
   },
   "array_override_without_shape.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3092,6 +3215,7 @@
     "is_valid": false
   },
   "assertion_rank_mismatch_pointwise_on_shaped.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3112,6 +3236,7 @@
     "is_valid": false
   },
   "assertion_rank_mismatch_reduce_on_scalar.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3130,6 +3255,7 @@
     "is_valid": false
   },
   "reference_mentions_renamed_time.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3144,6 +3270,7 @@
     "is_valid": false
   },
   "reference_mentions_time.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3158,6 +3285,7 @@
     "is_valid": false
   },
   "undefined_variable_in_reaction_system_assertion_reference.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3175,6 +3303,7 @@
     "is_valid": false
   },
   "undefined_variable_in_unit_conversion.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3192,6 +3321,7 @@
     "is_valid": false
   },
   "unresolved_scoped_ref_in_connector_expression.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3206,6 +3336,7 @@
     "is_valid": false
   },
   "unresolved_scoped_ref_in_variable_map_transform.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3220,6 +3351,7 @@
     "is_valid": false
   },
   "units_discriminator_C_is_coulomb.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3231,6 +3363,7 @@
     "is_valid": false
   },
   "units_discriminator_units_is_count.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3242,6 +3375,7 @@
     "is_valid": false
   },
   "units_discriminator_molec_is_count.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3253,6 +3387,7 @@
     "is_valid": false
   },
   "units_discriminator_DU_is_column_density.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3264,6 +3399,7 @@
     "is_valid": false
   },
   "units_discriminator_solidus_associativity.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3275,6 +3411,7 @@
     "is_valid": false
   },
   "units_discriminator_scaling_factor.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3291,6 +3428,7 @@
     "notes": "esm-spec \u00a74.8.2: a numeric atom is legal only when its value is exactly 1. Any other number is a SCALING FACTOR, and a unit string denotes a unit, not a quantity. This string is the one an author writes when reaching for a rational exponent; the grammar reads it as ((m/s)^-1)/3, so `^(-1/3)` is the correct spelling. Four bindings used to accept it and they did NOT agree on what it meant \u2014 Julia dropped the 1/3, Rust/Go/TypeScript retained it, Python rejected the string \u2014 and the two answers that differ only in scale differ invisibly, because a dimensional checker cannot see a scale. Found in isrm.esm, where it made the same document load in Julia and fail in Python."
   },
   "units_discriminator_rational_exponent.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3302,6 +3440,7 @@
     "is_valid": false
   },
   "units_discriminator_middot_multiplication.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3313,6 +3452,7 @@
     "is_valid": false
   },
   "units_discriminator_circular_trig_arg.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3324,6 +3464,7 @@
     "is_valid": false
   },
   "units_discriminator_transcendental_scaled_argument.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3336,6 +3477,7 @@
     "notes": "esm-spec \u00a74.8.3 'A dimensionless argument means scale 1' (issue #409). `ppm` is dimensionless at 1e-6, so `log(co2)` satisfies every DIMENSION-only test and all five bindings used to accept it, evaluating the natural log of the ppm NUMBER with no diagnostic. The two readings -- the log of the ppm number and the log of the mole fraction -- differ by ln(1e-6) = 13.8155..., so the checker refuses and NAMES THE REPAIR rather than picking one. Rust and Python additionally report the equivalent finding at the defining equation (/models/BadUnitsModel/equations/1); the pin above is the declaration site every binding reports, matching the sibling units_discriminator_* fixtures. The positive half of the discriminator is tests/valid/units_transcendental_scaled_argument_repair.esm."
   },
   "units_discriminator_atan2_commensurate.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3468,6 +3610,7 @@
     "is_valid": false
   },
   "broadcast_fn_unregistered.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3483,6 +3626,7 @@
     "is_valid": false
   },
   "operand_index_set_not_in_result.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3511,6 +3655,7 @@
     "notes": "esm-spec \u00a74.3.4 (issue #100). Operands of a BARE array-level expression align by index-set NAME: an operand declared over a SUBSET of the result's index sets broadcasts along the missing ones, and axis order is immaterial. An operand carrying an index set the result does NOT have \u2014 `z1: [lev]` against `dp: [lon,lat]` \u2014 has no axis to align to, so it is a hard structural error rather than a positional flatten. Both shapes are declared, so the finding is static; the file is SCHEMA-VALID on purpose."
   },
   "unknown_without_equation.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3533,6 +3678,7 @@
     "notes": "Renamed from missing_observed_expr*.esm. 1.0.0 removes the variable `expression` field, and with it the `missing_observed_expr` diagnostic: an observed unknown is DEFINED BY AN EQUATION, so an observed with nothing defining it is no longer a malformed declaration but an UNBALANCED SYSTEM, caught by equation_count_mismatch (esm-spec 4.9.4). The defect the fixture was written to pin survives the format change exactly; only the layer reporting it moves, from schema to structural. `missing_equations_for` is what preserves the fixture's original discriminating power -- it names the very unknowns that used to be named by the removed code. List-valued details are SORTED lexicographically, not in declaration order, matching tests/conformance/classification/manifest.json. Declaration order would force every binding to carry JSON object key order into its validator model: Go decodes `variables` into a plain map[string]ModelVariable and Rust into a HashMap, both of which discard it outright. The diagnostic's job is to NAME the unknowns, not to preserve authoring order, so the ordering requirement is dropped rather than five parsers being rebuilt around it."
   },
   "unknown_without_equation_single.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3555,6 +3701,7 @@
     "notes": "Renamed from missing_observed_expr*.esm. 1.0.0 removes the variable `expression` field, and with it the `missing_observed_expr` diagnostic: an observed unknown is DEFINED BY AN EQUATION, so an observed with nothing defining it is no longer a malformed declaration but an UNBALANCED SYSTEM, caught by equation_count_mismatch (esm-spec 4.9.4). The defect the fixture was written to pin survives the format change exactly; only the layer reporting it moves, from schema to structural. `missing_equations_for` is what preserves the fixture's original discriminating power -- it names the very unknowns that used to be named by the removed code. List-valued details are SORTED lexicographically, not in declaration order, matching tests/conformance/classification/manifest.json. Declaration order would force every binding to carry JSON object key order into its validator model: Go decodes `variables` into a plain map[string]ModelVariable and Rust into a HashMap, both of which discard it outright. The diagnostic's job is to NAME the unknowns, not to preserve authoring order, so the ordering requirement is dropped rather than five parsers being rebuilt around it."
   },
   "unknown_without_equation_multiple.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3605,6 +3752,7 @@
     "notes": "esm-schema.json ParameterUpdateSpec admits `wiener` only as the object form. A driving noise process is the parameter's WHOLE value -- redrawn every step with sqrt(dt) scaling -- so there is no defined meaning for a scheduled `expression` layered on top of it; the combination is incoherent rather than merely unusual. Both rules are individually well-formed and `eps` carries the `distribution` that `wiener` requires, so the sole defect is `wiener` appearing in an array. Note the pointer is to the ELEMENT (`/update/0`), not the array: the restriction is per-rule. Companion negative to parameter_update_singleton_array.esm; together they pin both array-form restrictions introduced with the update array in d7012036."
   },
   "data_source_url_env_var.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": false,
@@ -3613,6 +3761,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a78.2.1). The document is SCHEMA-VALID \u2014 `url_template` is a bare string, so nothing in JSON Schema forbids a `${VAR}` in it \u2014 which is what makes this the resolver's rejection rather than a schema error. UNLIKE the other `resolver_only` pins, `is_valid` is false for EVERY binding: \u00a78.2.1 resolution is REQUIRED of all five (it decides where a document's data comes from, and an optional capability there would make the same document resolve under one binding and not another), so there is no schema-only binding that accepts this file. Each binding refuses at load with the code in `resolver_error_code`, and the message names the offending entry and template \u2014 the failure this replaces was an `io error at /${VAR}/x.parquet` that named neither. The portable spelling is tests/valid/data_source_relative_url.esm; the resolution rule itself is pinned across bindings by tests/conformance/data_source_url/manifest.json (CONFORMANCE_SPEC \u00a75.22)."
   },
   "observed_cycle_array_elementwise.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3657,6 +3806,8 @@
     "is_valid": false
   },
   "solver_version_too_old.esm": {
+    "reference": "lean",
+    "lean_also": [{"code": "solver_version_too_old", "path": "/solver"}],
     "resolver_only": true,
     "schema_errors": [],
     "structural_errors": [],
@@ -3664,6 +3815,7 @@
     "notes": "Rejected at load with `solver_version_too_old` (esm-spec \u00a72.2.4): the top-level `solver` block arrives at esm 1.1.0 and this document declares 1.0.0. Gated before schema validation so the author sees the version hint rather than a generic unknown-property error."
   },
   "solver_external_version_too_old.esm": {
+    "reference": "lean",
     "resolver_only": true,
     "schema_errors": [],
     "structural_errors": [],
@@ -3672,6 +3824,7 @@
     "notes": "Rejected at load with `solver_external_version_too_old` at `/solver/external` (esm-spec \u00a72.2.4 requirement 4, \u00a72.2.5): `solver.external` arrives at esm 1.3.0 and this document declares 1.2.0. Gated before schema validation, like solver_version_too_old.esm, so the author sees the version hint. The schema is version-agnostic and admits `external`, which is what makes this the resolver's rejection. UNLIKE the schema-only `resolver_only` pins, `is_valid` is false for EVERY binding: all five parse, validate, gate, round-trip and resolve `external` (issue #538, decision 10), so there is no schema-only binding that accepts this file. The rest of the block is legal at 1.2.0."
   },
   "solver_external_env_var.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": false,
@@ -3704,6 +3857,7 @@
     "notes": "esm-schema.json $defs.Solver.external is a string (esm-spec \u00a72.2.4 requirement 1); there is no object form."
   },
   "solver_time_span_version_too_old.esm": {
+    "reference": "lean",
     "resolver_only": true,
     "schema_errors": [],
     "structural_errors": [],
@@ -3712,6 +3866,7 @@
     "notes": "Rejected at load with `solver_time_span_version_too_old` at `/solver/time_span` (esm-spec \u00a72.2.4 requirement 4, \u00a72.2.5): `solver.time_span` arrives at esm 1.3.0 and this document declares 1.2.0. Gated before schema validation, like solver_external_version_too_old.esm, and for the same reason `is_valid` is false for EVERY binding: all five gate it (issue #550). The rest of the block is legal at 1.2.0."
   },
   "solver_time_span_reversed.esm": {
+    "reference": "lean",
     "resolver_only": true,
     "schema_errors": [],
     "structural_errors": [],
@@ -3744,11 +3899,14 @@
     "notes": "A `time_span` bound is a number or an RFC 3339 timestamp in UTC with the `Z` suffix (esm-spec \u00a72.2.7); an offset, even one naming a valid instant, matches neither branch of the oneOf. Only the time ORIGIN (`domain.temporal.reference_time` / `start`) may carry an offset."
   },
   "arrayop_op_removed.esm": {
+    "reference": "lean",
+    "lean_also": [{"code": "removed_op", "path": "/models/NodeAddressingDemo/equations/0/rhs"}],
     "parse_error": true,
     "is_valid": false,
     "notes": "Rejected at LOAD, at the wire boundary, BY NAME \u2014 not by JSON Schema and not by a structural check, so there is no (keyword, path) or (code, path) tuple to pin. Uses the `parse_error` category, whose contract is exactly 'must be rejected at load'; the category is slightly broader than its 'not even JSON' docstring, because `arrayop` IS well-formed JSON and a well-formed `op` identifier \u2014 that is the whole point. Without a by-name rejection esm-spec \u00a74.2 would admit it as an OPEN rewrite-target op and the document would load silently, failing much later as `unlowered_operator`, or never. See CONFORMANCE_SPEC \u00a77 `removed_op` and docs/content/rfcs/faq-node-rename.md \u00a75.4."
   },
   "units_scale_mismatch_equation.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3766,6 +3924,7 @@
     "notes": "A scale disagreement (esm-spec \u00a74.8.3): every operand dimension agrees and the exact scales do not. Pinned at the observed variable's declaration, as tests/invalid/units_inconsistent_addition.esm pins its dimension mismatch."
   },
   "units_scale_mismatch_addition.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3784,6 +3943,7 @@
     "notes": "A scale disagreement (esm-spec \u00a74.8.3): every operand dimension agrees and the exact scales do not. Pinned at the observed variable's declaration, as tests/invalid/units_inconsistent_addition.esm pins its dimension mismatch."
   },
   "units_const_declared_mismatch.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3800,6 +3960,7 @@
     "notes": "A unit-bearing const takes part in scale agreement (esm-spec \u00a74.8.5): mi/h times a constant declared `1` is mi/h, not m/s. Pinned at the observed variable, as tests/invalid/units_scale_mismatch_equation.esm is."
   },
   "units_const_template_mismatch.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3816,6 +3977,7 @@
     "notes": "A template call has the unit of its expansion (esm-spec \u00a74.8.5 item 5); the to_ms body's const declares m*h/(mi*s), so the call is m/s against the declared kg."
   },
   "units_const_unparseable.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3843,6 +4005,8 @@
     "notes": "`units` is legal only on a const node (esm-spec \u00a74.8.5 item 1): the ExpressionNode schema requires op to be `const` when units is present."
   },
   "const_units_version_too_old.esm": {
+    "reference": "lean",
+    "lean_also": [{"code": "const_units_version_too_old", "path": "/models/BadVersionModel/equations/0/rhs/args/1"}],
     "resolver_only": true,
     "schema_errors": [],
     "structural_errors": [],
@@ -3850,6 +4014,7 @@
     "notes": "Rejected at load with `const_units_version_too_old` (esm-spec \u00a74.8.5 item 6): declared units on a const node arrive at esm 1.2.0 and this document declares 1.1.0. Gated before schema validation so the author sees the version hint rather than a generic unknown-property error."
   },
   "units_const_additive_mismatch.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3866,6 +4031,7 @@
     "notes": "A unit-bearing const is not a neutral literal in an additive position (esm-spec \u00a74.8.3, \u00a74.8.5): m + const(1, kg) is a provable mismatch. Pinned at the observed variable, as units_const_declared_mismatch.esm is."
   },
   "units_const_negated_additive_mismatch.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3882,6 +4048,7 @@
     "notes": "A unary minus carries its operand's unit, so -(const(1, kg)) is kg and not a neutral literal (esm-spec \u00a74.8.3, \u00a74.8.5)."
   },
   "units_const_template_unparseable.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3897,6 +4064,7 @@
     "notes": "A template call has the unit of its expansion (esm-spec \u00a74.8.5 item 5), so an unresolvable declared unit on a const in the called body is unit_parse_error at the calling equation's expression field (\u00a74.8.5 item 2)."
   },
   "units_sum_undeterminable_operand_mismatch.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3914,6 +4082,7 @@
     "notes": "esm-spec \u00a74.8.3: an undeterminable operand of + (here 0.5 * y, a product with a literal factor) is skipped, and the sum has the unit of its determinable operand, m. It is not undeterminable as a whole, so the kg declaration is a provable mismatch. Pinned at the observed variable's declaration, as tests/invalid/units_scale_mismatch_equation.esm pins its mismatch."
   },
   "units_ifelse_undeterminable_branch_mismatch.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3931,6 +4100,7 @@
     "notes": "esm-spec \u00a74.8.3: an undeterminable branch of ifelse (here 0.5 * y, a product with a literal factor) is skipped, and the ifelse has the unit of its determinable branch, m, exactly as a partly undeterminable sum does (tests/invalid/units_sum_undeterminable_operand_mismatch.esm). The condition c > 0 does not enter the unit. Pinned at the observed variable's declaration."
   },
   "units_comparison_mismatch_in_ifelse_condition.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3943,6 +4113,7 @@
     "notes": "esm-spec \u00a74.8.3 comparison and connective rules. The condition of an ifelse compares a length with a mass. The condition's own unit does not enter the result, but it is still checked (esm-spec \u00a74.8.3), so the mismatch inside it is an error."
   },
   "units_comparison_mismatch_under_and.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3955,6 +4126,7 @@
     "notes": "esm-spec \u00a74.8.3 comparison and connective rules. An ifelse condition is an and whose first operand compares a length with a mass. A boolean connective places no requirement on its operands' units, but a mismatch inside an operand is still reported (esm-spec \u00a74.8.3)."
   },
   "units_comparison_mismatch_under_not.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3967,6 +4139,7 @@
     "notes": "esm-spec \u00a74.8.3 comparison and connective rules. A dimensionless flag is not(x > z), which compares a length with a mass. The not is dimensionless, but the mismatch inside its operand is still reported (esm-spec \u00a74.8.3)."
   },
   "units_comparison_result_declared_length.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -3979,6 +4152,7 @@
     "notes": "esm-spec \u00a74.8.3 comparison and connective rules. Declares a length equal to the comparison x > 0. A comparison is a dimensionless boolean whatever its operands are (esm-spec \u00a74.8.3), so the m declaration is a provable mismatch."
   },
   "units_sum_unitless_const_operand_mismatch.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4003,6 +4177,7 @@
     "notes": "`root_find` accepts only \"left\" (default) and \"right\", DiffEq's two rootfind sides; \"all\" was removed from the schema without a version bump because it never had an effect."
   },
   "array_default_without_shape.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4034,6 +4209,8 @@
     "notes": "esm-spec \u00a76.3: inline array data is a SHAPED variable's value, so on a variable with no `shape` (omitted, null or empty) it has nothing to fill. The schema cannot say this (whether an array is legal depends on a sibling field), so it is a structural check in every binding, pinned at the offending `default`. Before the rejection the Rust build pipeline bound such a parameter to a fabricated 0.0 (fixed in #255 by dropping it from scope, which also dropped an explicit scalar override); the load-time error names the declaration instead. The shaped parameter `w` carries the same data and must NOT be reported."
   },
   "equation_defines_parameter.esm": {
+    "reference": "lean",
+    "lean_also": [{"code": "equation_count_mismatch", "path": "/models/Top"}],
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4063,6 +4240,8 @@
     "notes": "User ruling 2026-09-29 (esm-spec 6.3.1): an equation whose left-hand side names a parameter is invalid, in validation and at build. Rust used to drop such an equation silently, answering with the parameter's default."
   },
   "unbound_index_symbol.esm": {
+    "reference": "lean",
+    "lean_also": [{"code": "undefined_variable", "path": "/models/M/equations/0/rhs"}],
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4078,6 +4257,7 @@
     "notes": "User ruling 2026-09-29 (esm-spec 6.3.1): a free index symbol on an equation's left-hand side makes the document invalid. tests/valid/cadence/pure_pointwise.esm and tests/valid/faq/discrete_variable_refresh.esm used this spelling and were rewritten with an explicit faq."
   },
   "unbound_index_symbol_called.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4096,6 +4276,8 @@
     "notes": "The right-hand side calls a definition whose expansion is a faq over another symbol (esm-spec 6.3.1, 9.6.4 rule 2)."
   },
   "equation_defines_parameter_derivative.esm": {
+    "reference": "lean",
+    "lean_also": [{"code": "equation_count_mismatch", "path": "/models/M"}],
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4125,6 +4307,7 @@
     "notes": "User ruling 2026-10-02 (esm-spec 6.3.1): a parameter under D(...) on an equation's left-hand side is invalid, like a bare or indexed definition of one."
   },
   "units_mount_subsystem_wrong_dimension.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4137,6 +4320,7 @@
     "notes": "esm-spec \u00a74.8.4 (EarthSciAST#414): a scoped reference into a `subsystems.<k>` {ref} mount has the units its target declares; before the fix every binding treated it as undeterminable and accepted the wrong declaration. Pinned at the observed variable's declaration, as tests/invalid/units_scale_mismatch_equation.esm pins its mismatch."
   },
   "units_mount_subsystem_scale_mismatch.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4149,6 +4333,7 @@
     "notes": "esm-spec \u00a74.8.4 (EarthSciAST#414): a scoped reference into a `subsystems.<k>` {ref} mount has the units its target declares; before the fix every binding treated it as undeterminable and accepted the wrong declaration. \u00a74.8.3: agreement means dimension AND scale, so kPa vs Pa is a mismatch. Pinned at the observed variable's declaration, as tests/invalid/units_scale_mismatch_equation.esm pins its mismatch."
   },
   "units_mount_toplevel_wrong_dimension.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4161,6 +4346,7 @@
     "notes": "esm-spec \u00a74.8.4 (EarthSciAST#414): a scoped reference into a top-level `models.<k>` {ref} mount has the units its target declares; before the fix every binding treated it as undeterminable and accepted the wrong declaration. Pinned at the observed variable's declaration, as tests/invalid/units_scale_mismatch_equation.esm pins its mismatch."
   },
   "units_mount_toplevel_scale_mismatch.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4173,6 +4359,7 @@
     "notes": "esm-spec \u00a74.8.4 (EarthSciAST#414): a scoped reference into a top-level `models.<k>` {ref} mount has the units its target declares; before the fix every binding treated it as undeterminable and accepted the wrong declaration. \u00a74.8.3: agreement means dimension AND scale, so kPa vs Pa is a mismatch. Pinned at the observed variable's declaration, as tests/invalid/units_scale_mismatch_equation.esm pins its mismatch."
   },
   "units_faq_filter_mismatch.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "is_valid": false,
     "structural_errors": [
@@ -4185,6 +4372,7 @@
     "notes": "esm-spec \u00a74.8.3 (EarthSciAST#414): an faq's `filter` is walked with the same operator rules as its `expr`. The same comparison written in the body under ifelse was already refused by Rust; written in the filter it was accepted everywhere. tests/invalid/units_array_index_filter_mismatch.esm is the same rule over index operands."
   },
   "units_faq_body_mismatch.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "is_valid": false,
     "structural_errors": [
@@ -4197,6 +4385,7 @@
     "notes": "esm-spec \u00a74.8.3: an faq's body is walked with the ordinary operator rules, and the mismatch inside it is reported."
   },
   "units_constant_exponent_mismatch.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4214,6 +4403,7 @@
     "notes": "esm-spec \u00a74.8.3 `^`: a constant-expression exponent (3/2) and a const exponent declaring a dimensionless unit at scale 1 are folded to exact rationals and used exactly as a literal exponent is. A symbolic exponent (a variable) stays undeterminable (\u00a74.8.4)."
   },
   "units_array_index_filter_mismatch.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4226,6 +4416,7 @@
     "notes": "esm-spec \u00a74.8.3: `index` carries the unit of its array and an faq's filter is walked, so the issue's filter repro is refused by every binding. Before, only Rust typed `index`."
   },
   "units_array_mount_index_faq_mismatch.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4238,6 +4429,7 @@
     "notes": "esm-spec \u00a74.8.3/\u00a74.8.4: refused by every binding."
   },
   "units_array_concat_mismatch.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4250,6 +4442,7 @@
     "notes": "esm-spec \u00a74.8.3: concat's operands agree like those of +. Rust previously typed only the first operand."
   },
   "units_array_makearray_mismatch.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4262,6 +4455,7 @@
     "notes": "esm-spec \u00a74.8.3: makearray regions agree like the operands of +."
   },
   "units_array_reshape_mismatch.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4274,6 +4468,7 @@
     "notes": "esm-spec \u00a74.8.3: reshape has the unit of the array it reshapes."
   },
   "units_array_transpose_mismatch.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4286,6 +4481,7 @@
     "notes": "esm-spec \u00a74.8.3: transpose has the unit of the array it permutes."
   },
   "units_array_broadcast_mismatch.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4298,6 +4494,7 @@
     "notes": "esm-spec \u00a74.8.3: broadcast has the unit of its fn applied to its operands, so + over m and kg is a mismatch."
   },
   "units_reaction_rate_scoped_reference_mismatch.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4316,6 +4513,7 @@
     "notes": "esm-spec \u00a74.8.4, \u00a77.4 (PR #508 review): the reaction-rate check sees scoped references with the same precedence as the model path, so a rate read through `Rates.k` from a top-level model is checked against the mass-action rate units. tests/invalid/units_reaction_rate_mismatch.esm is the same check on a local parameter."
   },
   "units_constant_exponent_angle.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4328,6 +4526,7 @@
     "notes": "esm-spec \u00a74.8.3 `^` (PR #508 review): a const exponent is folded only when its units are dimensionless at exact scale 1. An angle (rad, sr) is not dimensionless, so the exponent is refused rather than folded to 2. tests/valid/units_constant_exponent_folding.esm pins the consts that do fold."
   },
   "units_array_index_subscript_mismatch.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4340,6 +4539,7 @@
     "notes": "esm-spec \u00a74.8.3 (PR #508 review): index, reshape and transpose take the unit of args[0], but every operand is walked, so a mismatch inside a subscript is reported even though the declared result unit (K) matches the array's."
   },
   "enum_duplicate_value.esm": {
+    "reference": "lean",
     "resolver_only": true,
     "schema_errors": [],
     "structural_errors": [],
@@ -4348,6 +4548,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a79.3, CONFORMANCE_SPEC \u00a75.26.5). SCHEMA-VALID \u2014 JSON Schema cannot say that the values of an object are distinct \u2014 so uniqueness is a loader check, refused with `enum_duplicate_value`. `is_valid` is false for EVERY binding: all five parse the `enums` block at load and reject a duplicate there. `land_use.forest` and `land_use.woodland` both map to 3; the `enum` op names a third, unduplicated member, and a second enum reuses 3 legally (values MAY coincide across enums)."
   },
   "enum_duplicate_zero_value.esm": {
+    "reference": "lean",
     "resolver_only": true,
     "schema_errors": [],
     "structural_errors": [],
@@ -4356,6 +4557,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a79.3, CONFORMANCE_SPEC \u00a75.26.5). SCHEMA-VALID \u2014 JSON Schema cannot say that the values of an object are distinct \u2014 so uniqueness is a loader check, refused with `enum_duplicate_value`. `is_valid` is false for EVERY binding: all five parse the `enums` block at load and reject a duplicate there. Two symbols map to 0 and no `enum` op names either: 0 is a value like any other, and the check is on the block, not on resolved members."
   },
   "version_gate_library_older_const_units.esm": {
+    "reference": "lean",
     "resolver_only": true,
     "schema_errors": [],
     "structural_errors": [],
@@ -4364,6 +4566,7 @@
     "notes": "The 1.2.0 document imports tests/fixtures/version_gate/library_v110_const_units.esm, a 1.1.0 template library whose template body carries a unit-bearing `const`. A template library is a file held to its own declared version (esm-spec \u00a74.7, \u00a74.8.5 item 6), so the import is rejected although the importing document is new enough."
   },
   "version_gate_newer_mounts_older_const_units.esm": {
+    "reference": "lean",
     "resolver_only": true,
     "schema_errors": [],
     "structural_errors": [],
@@ -4372,6 +4575,7 @@
     "notes": "The 1.2.0 root mounts a 1.0.0 leaf carrying a unit-bearing `const`. Version gates read the file that holds the construct (esm-spec \u00a74.7), so the leaf is rejected although the root is new enough."
   },
   "version_gate_newer_mounts_older_solver.esm": {
+    "reference": "lean",
     "resolver_only": true,
     "schema_errors": [],
     "structural_errors": [],
@@ -4380,6 +4584,7 @@
     "notes": "The 1.1.0 root mounts a 1.0.0 leaf carrying a top-level `solver` block. Version gates read the file that holds the construct (esm-spec \u00a74.7), so the leaf's solver block is rejected although the root is new enough."
   },
   "units_angle_deg_meets_pure_number.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4391,6 +4596,7 @@
     "notes": "esm-spec \u00a74.8.3 'An angle meets a pure number': the [angle] axis is removed but the scale is kept, so `bad_ratio [1] = theta_deg [deg]` is a scale mismatch (1 vs pi/180). The rad control beside it is clean. Valid half: tests/valid/units_angle_meets_pure_number.esm."
   },
   "url_substitution_unknown_name.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -4399,6 +4605,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a74.7 'Binding a data source's location at the mount'). The document is SCHEMA-VALID \u2014 `url_substitutions` is a legal SubsystemRef field and its value is an identifier\u2192string object \u2014 so a binding that only checks the schema accepts it (is_valid: true); the invalid-fixture loops read `resolver_only` and assert schema acceptance. Resolving bindings reject it at load with the stable diagnostic in `resolver_error_code`. A `subsystems.<k>` edge binds `snapshto`, a misspelling of the mounted catalogue's `{snapshot}` placeholder; the edge never invents a placeholder."
   },
   "url_substitution_unknown_name_toplevel.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -4407,6 +4614,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a74.7 'Binding a data source's location at the mount'). The document is SCHEMA-VALID \u2014 `url_substitutions` is a legal SubsystemRef field and its value is an identifier\u2192string object \u2014 so a binding that only checks the schema accepts it (is_valid: true); the invalid-fixture loops read `resolver_only` and assert schema acceptance. Resolving bindings reject it at load with the stable diagnostic in `resolver_error_code`. A top-level `models.<k>` edge binds `snapshto`, a misspelling of the mounted catalogue's `{snapshot}` placeholder; the edge never invents a placeholder."
   },
   "url_substitution_binding_through_unknown.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -4415,6 +4623,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a79.7.6 'Binding an unknown name is an error', \u00a74.7). The document is SCHEMA-VALID, so a binding that only checks the schema accepts it (is_valid: true). A `subsystems.<k>` edge binds `n_rwos` through a catalogue that mounts the domain model declaring `n_rows`; reaching through an assembly to a mounted document's metaparameter is legal, but a name no document in the chain declares must fail at the edge."
   },
   "data_source_merge_conflict_location.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -4423,6 +4632,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a74.7 'A mounted document's data sources'). The document is SCHEMA-VALID, so a binding that only checks the schema accepts it (is_valid: true). At load, one catalogue mounted at two sibling edges with different url_substitutions contributes `segment` at two different resolved locations; the mounting document does not declare it, and entries are compared structurally after substitution and location resolution, so the merge is refused rather than letting one silently win."
   },
   "data_source_merge_conflict_field.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -4431,6 +4641,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a74.7 'A mounted document's data sources'). The document is SCHEMA-VALID, so a binding that only checks the schema accepts it (is_valid: true). At load, two sibling mounts contribute `segment` at the same resolved location but with a different `metadata.tags`; the mounting document does not declare it, and entries are compared structurally after substitution and location resolution, so the merge is refused rather than letting one silently win."
   },
   "units_transcendental_argument_under_product.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4474,6 +4685,7 @@
     "notes": "esm-spec \u00a74.8.3, \u00a74.8.4: an undeterminable factor makes a product's unit undeterminable, but the checker must still walk every factor, since a provable inconsistency inside one (here a transcendental function of a dimensional argument) is an error whatever the product's unit. Julia's and Go's checkers used to stop at the first undeterminable factor and never looked at the rest, so they accepted every one of these except the last. The last, exp_in_product_under_sign, pins that sign's argument is checked: Julia's sign rule used to return dimensionless without walking it."
   },
   "units_transcendental_argument_degC_under_product.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4485,6 +4697,7 @@
     "notes": "esm-spec \u00a74.8.3, \u00a74.8.4: a temperature in degC is not dimensionless, so exp(-Ts_c - 4) is a provable inconsistency, and the undeterminable literal factor in front of it does not hide that. Julia's and Go's checkers used to stop walking a product at its first undeterminable factor and accepted this."
   },
   "units_several_errors_in_one_file.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4508,6 +4721,7 @@
     "notes": "esm-spec \u00a74.8.3, \u00a74.8.4: every transcendental of a dimensional argument in the file is reported, the bare-variable one and the three compound ones alike. A checker that looks only at a bare-variable argument finds just exp_of_bare_temperature; the other three need the dimension of a compound argument."
   },
   "bare_array_operand_filter.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4519,6 +4733,7 @@
     "notes": "Structural invalid (issue #441; esm-spec \u00a74.3.1 \"Shaped variables inside a `faq` are read through `index`\"; CONFORMANCE_SPEC \u00a75.6.4). The `faq` has two output indices (`i` over `a_rows`, `g` over `c_rows`) and its filter `ifelse(a_val > 1.5, 1, 0)` names the shaped variable `a_val` bare. Before this code existed Rust's reference evaluator aligned the array-valued filter to the output box by position, found rank 1 against 2 and kept every term, so the filter was silently ignored ([10,20 / 20,40 / 30,60] where [0,0 / 20,40 / 30,60] is meant). SCHEMA-VALID and decidable from the declared shapes alone, so every binding's validate() rejects it with `faq_bare_array_operand` at the containing field. Positive control: tests/conformance/faq_pointwise_filter/fixtures/indexed_filter_two_outputs.esm (`index(a_val, i)`)."
   },
   "bare_array_operand_derivative.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4534,6 +4749,7 @@
     "notes": "Structural invalid (esm-spec \u00a74.3.1 \"Shaped variables inside a `faq` are read through `index`\"; CONFORMANCE_SPEC \u00a75.6.4). `D(y) ~ faq(output_idx [i], ranges i\u2208a_rows, k\u2208b_rows, expr: index(K, i, k) * y)` reads the state `y` bare in the body of its own derivative; equation 1 does the same in the array-equation spelling `faq[i](D(z[i])) ~ faq[i](\u2026 z \u2026)`. The left-hand-side exemption covers only an observed or recurrence definition, whose bare self-read `recurrence_not_wellfounded` / `observed_cycle` report; a derivative left-hand side has no such check, so the read is `faq_bare_array_operand`. Built anyway, the evaluators disagreed (Python 21, 2100; Rust's compiled tape 11, 2200; Rust's interpreter NaN; Julia failed)."
   },
   "bare_array_operand_subsystem.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4545,6 +4761,7 @@
     "notes": "Structural invalid (esm-spec \u00a74.3.1; CONFORMANCE_SPEC \u00a75.6.4). bare_array_operand_filter.esm mounted as the inline subsystem `Host.subsystems.Probe`: the check walks every inline subsystem's equations, as every other per-equation `faq` check does."
   },
   "ragged_values_not_gathered_subsystem.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4556,6 +4773,7 @@
     "notes": "Structural invalid (issue #259; esm-spec \u00a74.3.1 \"Ragged ranges\"). ragged_values_not_gathered.esm mounted as the inline subsystem `Host.subsystems.RaggedValuesNotGathered`: the check walks every inline subsystem's equations."
   },
   "bare_array_operand_beside_template.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4567,56 +4785,77 @@
     "notes": "Structural invalid (esm-spec \u00a74.3.1; CONFORMANCE_SPEC \u00a75.6.4). The `faq` body is `twice(x = v) + w`. The template application is opaque: `v`, bound to its argument, is not a bare read (on the authored form, in a binding that expands templates at load). The bare `w` beside it is, so exactly one finding is reported, for `w`."
   },
   "removed_op_fn.esm": {
+    "reference": "lean",
+    "lean_also": [{"code": "removed_op", "path": "/models/M/equations/0/rhs"}],
     "parse_error": true,
     "is_valid": false,
     "notes": "Rejected at LOAD with `removed_op`: the `fn` op was removed at esm 2.0.0 (esm-spec \u00a74.2 \"Removed ops\", CONFORMANCE_SPEC \u00a77 `removed_op`). The check is BY NAME at the wire boundary, ahead of the version gates and schema validation, so there is no (keyword, path) or (code, path) tuple to pin; the `parse_error` category's contract is exactly 'must be rejected at load', as for `arrayop_op_removed.esm`."
   },
   "removed_op_table_lookup.esm": {
+    "reference": "lean",
+    "lean_also": [{"code": "removed_op", "path": "/function_tables"}],
     "parse_error": true,
     "is_valid": false,
     "notes": "Rejected at LOAD with `removed_op`: the `table_lookup` op was removed at esm 2.0.0 (esm-spec \u00a74.2 \"Removed ops\", CONFORMANCE_SPEC \u00a77 `removed_op`). The check is BY NAME at the wire boundary, ahead of the version gates and schema validation, so there is no (keyword, path) or (code, path) tuple to pin; the `parse_error` category's contract is exactly 'must be rejected at load', as for `arrayop_op_removed.esm`. It also carries the `function_tables` block the lookup reads; either is enough to reject it."
   },
   "removed_op_function_tables.esm": {
+    "reference": "lean",
+    "lean_also": [{"code": "removed_op", "path": "/function_tables"}],
     "parse_error": true,
     "is_valid": false,
     "notes": "Rejected at LOAD with `removed_op`: the `function_tables` block (a field, not an op) was removed at esm 2.0.0 (esm-spec \u00a74.2 \"Removed ops\", CONFORMANCE_SPEC \u00a77 `removed_op`). The check is BY NAME at the wire boundary, ahead of the version gates and schema validation, so there is no (keyword, path) or (code, path) tuple to pin; the `parse_error` category's contract is exactly 'must be rejected at load', as for `arrayop_op_removed.esm`."
   },
   "removed_op_skolem.esm": {
+    "reference": "lean",
+    "lean_also": [{"code": "removed_op", "path": "/models/EdgeEnumeration/equations/0/rhs/key"}],
     "parse_error": true,
     "is_valid": false,
     "notes": "Rejected at LOAD with `removed_op`: the `skolem` op was removed at esm 2.0.0 (esm-spec \u00a74.2 \"Removed ops\", CONFORMANCE_SPEC \u00a77 `removed_op`). The check is BY NAME at the wire boundary, ahead of the version gates and schema validation, so there is no (keyword, path) or (code, path) tuple to pin; the `parse_error` category's contract is exactly 'must be rejected at load', as for `arrayop_op_removed.esm`."
   },
   "removed_op_rank.esm": {
+    "reference": "lean",
+    "lean_also": [{"code": "removed_op", "path": "/models/EdgeEnumeration/equations/1/rhs/expr"}],
     "parse_error": true,
     "is_valid": false,
     "notes": "Rejected at LOAD with `removed_op`: the `rank` op was removed at esm 2.0.0 (esm-spec \u00a74.2 \"Removed ops\", CONFORMANCE_SPEC \u00a77 `removed_op`). The check is BY NAME at the wire boundary, ahead of the version gates and schema validation, so there is no (keyword, path) or (code, path) tuple to pin; the `parse_error` category's contract is exactly 'must be rejected at load', as for `arrayop_op_removed.esm`."
   },
   "removed_op_argmin.esm": {
+    "reference": "lean",
+    "lean_also": [{"code": "removed_op", "path": "/models/NearestGeneratorArgmin/equations/0/rhs/expr"}],
     "parse_error": true,
     "is_valid": false,
     "notes": "Rejected at LOAD with `removed_op`: the `argmin` op was removed at esm 2.0.0 (esm-spec \u00a74.2 \"Removed ops\", CONFORMANCE_SPEC \u00a77 `removed_op`). The check is BY NAME at the wire boundary, ahead of the version gates and schema validation, so there is no (keyword, path) or (code, path) tuple to pin; the `parse_error` category's contract is exactly 'must be rejected at load', as for `arrayop_op_removed.esm`."
   },
   "removed_op_argmax.esm": {
+    "reference": "lean",
+    "lean_also": [{"code": "removed_op", "path": "/models/NearestGeneratorArgmin/equations/0/rhs/expr"}],
     "parse_error": true,
     "is_valid": false,
     "notes": "Rejected at LOAD with `removed_op`: the `argmax` op was removed at esm 2.0.0 (esm-spec \u00a74.2 \"Removed ops\", CONFORMANCE_SPEC \u00a77 `removed_op`). The check is BY NAME at the wire boundary, ahead of the version gates and schema validation, so there is no (keyword, path) or (code, path) tuple to pin; the `parse_error` category's contract is exactly 'must be rejected at load', as for `arrayop_op_removed.esm`."
   },
   "removed_op_intersect_polygon.esm": {
+    "reference": "lean",
+    "lean_also": [{"code": "removed_op", "path": "/models/PolygonIntersectionAreaPlanar/equations/4/rhs"}],
     "parse_error": true,
     "is_valid": false,
     "notes": "Rejected at LOAD with `removed_op`: the `intersect_polygon` op was removed at esm 2.0.0 (esm-spec \u00a74.2 \"Removed ops\", CONFORMANCE_SPEC \u00a77 `removed_op`). The check is BY NAME at the wire boundary, ahead of the version gates and schema validation, so there is no (keyword, path) or (code, path) tuple to pin; the `parse_error` category's contract is exactly 'must be rejected at load', as for `arrayop_op_removed.esm`."
   },
   "removed_op_polygon_intersection_area.esm": {
+    "reference": "lean",
+    "lean_also": [{"code": "removed_op", "path": "/models/PolygonIntersectionAreaPlanar/equations/4/rhs"}],
     "parse_error": true,
     "is_valid": false,
     "notes": "Rejected at LOAD with `removed_op`: the `polygon_intersection_area` op was removed at esm 2.0.0 (esm-spec \u00a74.2 \"Removed ops\", CONFORMANCE_SPEC \u00a77 `removed_op`). The check is BY NAME at the wire boundary, ahead of the version gates and schema validation, so there is no (keyword, path) or (code, path) tuple to pin; the `parse_error` category's contract is exactly 'must be rejected at load', as for `arrayop_op_removed.esm`."
   },
   "removed_op_aggregate.esm": {
+    "reference": "lean",
+    "lean_also": [{"code": "removed_op", "path": "/models/NodeAddressingDemo/equations/0/rhs"}],
     "parse_error": true,
     "is_valid": false,
     "notes": "Rejected at LOAD with `removed_op`: `\"op\": \"aggregate\"`, the deprecated alias of `faq`, was removed at esm 2.0.0 (esm-spec \u00a74.2 \"Removed ops\", CONFORMANCE_SPEC \u00a77 `removed_op`). The check is BY NAME at the wire boundary, ahead of the version gates and schema validation, so there is no (keyword, path) or (code, path) tuple to pin; the `parse_error` category's contract is exactly 'must be rejected at load', as for `arrayop_op_removed.esm`."
   },
   "recurrence_group_not_candidate_bare_only.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4628,6 +4867,7 @@
     "notes": "esm-spec 4.3.1.2 / 4.9.6. a reads b through index, but b reads a ONLY whole (sum(a)): the edge b -> a is carried by no index read, so {a, b} is no recurrence group candidate and the cycle is reported as observed_cycle. The group exemption is gated on candidacy, which is narrower than 'two array observeds that read each other'."
   },
   "recurrence_group_not_candidate_scalar_member.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4639,6 +4879,7 @@
     "notes": "esm-spec 4.3.1.2 / 4.9.6. An array a and a SCALAR c read each other; a component with a scalar member has no shared axis to fold along, so it is no recurrence group candidate and stays an observed_cycle."
   },
   "variable_bound_unresolved.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4659,6 +4900,7 @@
     "notes": "esm-spec \u00a76.3.2 rule 1: a bound reference resolves like a variable reference in the model's expressions, and one that does not is `undefined_variable` at the bound's pointer (\u00a74.9.5 table)."
   },
   "variable_bound_shape_mismatch.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4680,6 +4922,7 @@
     "notes": "esm-spec \u00a76.3.2 rule 2: a shaped bound on a scalar variable."
   },
   "variable_bound_shape_mismatch_axes.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4701,6 +4944,7 @@
     "notes": "esm-spec \u00a76.3.2 rule 2: shapes are compared by index-set name, so equal extents do not make `[ion]` the shape `[salt]`."
   },
   "variable_bound_shape_mismatch_nested_reaction.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4722,6 +4966,7 @@
     "notes": "esm-spec \u00a76.3.2 rule 2: a referenced parameter's shape is read wherever its reaction system sits, here a reaction system nested in another."
   },
   "variable_bound_circular_self.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4742,6 +4987,7 @@
     "notes": "esm-spec \u00a76.3.2 rule 3: a bound naming the variable it bounds."
   },
   "variable_bound_circular_observed.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4764,6 +5010,7 @@
     "notes": "esm-spec \u00a76.3.2 rule 3: the dependence is followed transitively through observed definitions. `a` reads `b`, and `b` reads `x`."
   },
   "variable_bounds_inverted.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4784,6 +5031,7 @@
     "notes": "esm-spec \u00a76.3.2 rule 4: both bounds are numbers and lb > ub. Pinned at the variable, since the fault is in the pair. lb == ub is legal (tests/valid/variable_bounds.esm, `k`)."
   },
   "variable_bounds_version_too_old.esm": {
+    "reference": "lean",
     "resolver_only": true,
     "schema_errors": [],
     "structural_errors": [],
@@ -4792,6 +5040,7 @@
     "notes": "Rejected at load with `variable_bounds_version_too_old` at `/models/M/variables/x/lb` (esm-spec \u00a76.3.2, version gate): bounds arrive at esm 2.1.0 and this document declares 2.0.0. Gated before schema validation, so the author sees the version hint rather than an unknown-property error."
   },
   "units_erf_dimensioned.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4821,6 +5070,7 @@
     "notes": "erf / erfc (esm-spec \u00a74.2) are strict transcendentals: a dimensional argument is a provable inconsistency (erf(kg) has no meaning \u2014 the integrand e^(-t^2) is built from powers and exponentials of the argument). Julia's validator reports both findings; the other bindings follow the same rule."
   },
   "undefined_variable_named_like_op.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4841,6 +5091,7 @@
     "notes": "esm-spec \u00a74.1: op names and variable names are distinct namespaces. The bare string `gamma` is a variable reference and nothing declares it; the core op `gamma` does not excuse it."
   },
   "observed_cycle_op_named_variable.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4852,6 +5103,7 @@
     "notes": "esm-spec \u00a74.1, \u00a74.9.6: the observeds `gamma` and `erf` read each other. Their names are also core op names, which does not take them out of the dependency graph. Pinned by (code, path) only, as observed_cycle_array_elementwise.esm is."
   },
   "special_function_version_too_old.esm": {
+    "reference": "lean",
     "resolver_only": true,
     "schema_errors": [],
     "structural_errors": [],
@@ -4860,6 +5112,7 @@
     "notes": "Rejected at load with `special_function_version_too_old` at `/models/M/equations/0/rhs/args/0/args/0` (esm-spec \u00a74.2 'Version gate'): `gamma`, `loggamma`, `erf` and `erfc` arrive at esm 2.6.0 and this document declares 2.5.0."
   },
   "template_join_key_invalid_type.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4870,6 +5123,7 @@
     "is_valid": false
   },
   "template_join_side_ambiguous.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4880,6 +5134,7 @@
     "is_valid": false
   },
   "template_join_syms_unknown_symbol.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4890,6 +5145,7 @@
     "is_valid": false
   },
   "variable_map_transform_unscoped_reference.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4904,6 +5160,7 @@
     "notes": "esm-spec \u00a710.4: apart from the loop symbols a variable_map expression transform binds and the independent variable, every name it reads MUST be fully scoped. The transform reads `scale` bare (meaning `Sink.scale`). Reported by validate() at the transform's pointer; flatten refuses the same edge with the same code."
   },
   "metaparameter_unbound_at_mount.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -4912,6 +5169,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a79.7.6 site 3). Lives under tests/invalid/template_imports/. Mounts metaparameter_unbound.esm as a subsystem with no `bindings`. A mounted document closes every name it declares at its own edge (edge bindings, then loader-API bindings, then its own defaults); NX has no default and the edge binds nothing, so the mount fails with metaparameter_unbound and nothing upstream may close it. The positive twin tests/valid/mount_binds_open_metaparameter.esm binds NX at the edge."
   },
   "inline_array_shape_mismatch_default.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -4974,6 +5232,7 @@
     "notes": "esm-spec \u00a76.3 / \u00a76.6.2, CONFORMANCE \u00a75.28.4: inline array data MUST match the declared `shape` after metaparameter folding. One code covers a wrong extent, a wrong rank and a ragged array, reported at the value's pointer. validate() decides it whenever every axis of the declared shape has a load-time extent (an interval whose size folds to an integer and is not bound by a data source's `extent`, or a categorical set); otherwise the build refuses it with the same code (tests/conformance/pde_inline_array_overrides/, `refusals`). Default position: `x` is sized by the metaparameter NX (default 3), so the check runs on the folded extent; `k` (matching) and `u` (scalar, broadcast) are not reported."
   },
   "inline_array_shape_mismatch_override.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5036,6 +5295,7 @@
     "notes": "esm-spec \u00a76.3 / \u00a76.6.2, CONFORMANCE \u00a75.28.4: inline array data MUST match the declared `shape` after metaparameter folding. One code covers a wrong extent, a wrong rank and a ragged array, reported at the value's pointer. validate() decides it whenever every axis of the declared shape has a load-time extent (an interval whose size folds to an integer and is not bound by a data source's `extent`, or a categorical set); otherwise the build refuses it with the same code (tests/conformance/pde_inline_array_overrides/, `refusals`). parameter_overrides position; the pointer is the override key, as for array_override_without_shape."
   },
   "inline_array_shape_mismatch_initial_condition.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5098,6 +5358,7 @@
     "notes": "esm-spec \u00a76.3 / \u00a76.6.2, CONFORMANCE \u00a75.28.4: inline array data MUST match the declared `shape` after metaparameter folding. One code covers a wrong extent, a wrong rank and a ragged array, reported at the value's pointer. validate() decides it whenever every axis of the declared shape has a load-time extent (an interval whose size folds to an integer and is not bound by a data source's `extent`, or a categorical set); otherwise the build refuses it with the same code (tests/conformance/pde_inline_array_overrides/, `refusals`). initial_conditions position; the pointer is the initial-condition key."
   },
   "assertion_coords_invalid_unknown_key.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5121,6 +5382,7 @@
     "notes": "esm-spec \u00a76.6.5 convention 1: one code at the assertion's pointer covers a `coords` key that is not one of the field's shape index sets, a position whose resolved index ceil(c - 1/2) is outside 1..size, and an unpinned axis of extent > 1. validate() reports an unknown key always, and a position or unpinned-axis fault whenever that axis's size is known at load; for an axis sized only at build (a data source's `extent`) the inline-test runner refuses the assertion with the same code. The first assertion of each fixture is in range and is not reported."
   },
   "assertion_coords_invalid_out_of_range.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5144,6 +5406,7 @@
     "notes": "esm-spec \u00a76.6.5 convention 1: one code at the assertion's pointer covers a `coords` key that is not one of the field's shape index sets, a position whose resolved index ceil(c - 1/2) is outside 1..size, and an unpinned axis of extent > 1. validate() reports an unknown key always, and a position or unpinned-axis fault whenever that axis's size is known at load; for an axis sized only at build (a data source's `extent`) the inline-test runner refuses the assertion with the same code. The first assertion of each fixture is in range and is not reported."
   },
   "assertion_coords_invalid_unpinned_dimension.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5167,6 +5430,7 @@
     "notes": "esm-spec \u00a76.6.5 convention 1: one code at the assertion's pointer covers a `coords` key that is not one of the field's shape index sets, a position whose resolved index ceil(c - 1/2) is outside 1..size, and an unpinned axis of extent > 1. validate() reports an unknown key always, and a position or unpinned-axis fault whenever that axis's size is known at load; for an axis sized only at build (a data source's `extent`) the inline-test runner refuses the assertion with the same code. The first assertion of each fixture is in range and is not reported."
   },
   "duplicate_node_id.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5190,6 +5454,7 @@
     "notes": "esm-spec \u00a74.7: an expression-node `id` is unique per DOCUMENT, not per model, because `from_faq` resolves at document scope. A duplicate is a load-time error, reported at every node carrying the duplicated id (no traversal order decides which occurrence is 'the duplicate'). Before this code every binding raised its own reference-resolution error (E_REF_DUPLICATE_NODE_ID) only when a reference graph was built, and validate() accepted the document."
   },
   "duplicate_subsystem_node_id.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5213,6 +5478,7 @@
     "notes": "Expression-node ids are unique across sibling subsystems. Both pointers must be reported."
   },
   "dotted_declaration_key_model.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5228,6 +5494,7 @@
     "notes": "esm-spec \u00a74.9.1.3 (Q-124 ruling 2026-12-19). The schema also refuses the key (`$defs/ComponentKey` pattern); its finding is not pinned because validators place propertyNames findings at different paths."
   },
   "dotted_declaration_key_variable.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5243,6 +5510,7 @@
     "notes": "esm-spec \u00a74.9.1.3 (Q-124 ruling 2026-12-19). The schema also refuses the key (`$defs/ComponentKey` pattern); its finding is not pinned because validators place propertyNames findings at different paths."
   },
   "undefined_variable_in_connector_expression.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5257,6 +5525,7 @@
     "notes": "esm-spec \u00a710.3 (Q-127 ruling 2026-12-19): a connector expression follows the \u00a710.4 transform rule, so a bare name other than a loop symbol the expression binds or the independent variable is undefined_variable at the expression's pointer."
   },
   "duplicate_component_key.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5272,6 +5541,7 @@
     "notes": "esm-spec \u00a74.9.1.4 (Q-131 ruling 2026-12-19). The first segment of a scoped reference is looked up in `models` or `reaction_systems`, so the two maps share one namespace and `X.c` would be ambiguous."
   },
   "scoped_ref_local_head_no_fallback.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5288,6 +5558,7 @@
     "notes": "esm-spec \u00a74.6 (Q-132 ruling 2026-12-21): the first segment of a dotted reference decides its reading; `B` is a subsystem key of `A`, so `B.k` is read below `A` only and the top-level `B.k` is not consulted."
   },
   "dotted_independent_variable.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5303,6 +5574,7 @@
     "notes": "esm-spec \u00a74.9.1.5 (Q-133 ruling 2026-12-21). The schema also refuses the value (a pattern on `independent_variable`); its finding is not pinned."
   },
   "empty_declaration_key.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5318,6 +5590,7 @@
     "notes": "esm-spec \u00a74.9.1.6 (editorial, decided 2026-12-21 for the PR #1121 review). The schema also refuses the key (`$defs/ComponentKey` minLength); its finding is not pinned."
   },
   "scoped_ref_local_head_no_fallback_nested.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5333,6 +5606,7 @@
     "notes": "esm-spec \u00a74.6 (Q-132 ruling 2026-12-21), one level down: `B` is a subsystem key of `A.S`, so `B.k` is read below `A.S` only. Found by the hollow-proof review of PR #1130 (Python flatten emitted `A.S.B.k`; Go and Rust validate missed it)."
   },
   "undefined_variable_in_subsystem.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5351,6 +5625,7 @@
     "notes": "esm-spec \u00a74.6: a bare reference in a subsystem's equation names a variable of that subsystem. Found by the hollow-proof review of PR #1130 (Python, Go, TypeScript and Rust flatten emitted `A.S.zzz`)."
   },
   "variable_bound_expression_version_too_old.esm": {
+    "reference": "lean",
     "resolver_only": true,
     "schema_errors": [],
     "structural_errors": [],
@@ -5359,6 +5634,7 @@
     "notes": "Rejected at load with `variable_bounds_version_too_old` at `/models/M/variables/x/ub` (esm-spec \u00a76.3.2, version gate): a bound in the expression form arrives at esm 2.7.0 and this document declares 2.6.0. The numeric `lb` on `k` needs only 2.1.0 and is accepted."
   },
   "undefined_variable_parent_name_in_subsystem.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5377,6 +5653,7 @@
     "notes": "A bare name in a subsystem's equation names a variable of that subsystem only (esm-spec \u00a74.6); the parent's `vmax` is not in scope."
   },
   "conflicting_derivative.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5399,6 +5676,7 @@
     "notes": "esm-libraries-spec \u00a74.7.5, 'Conflict detection': no species is both the left-hand side of an explicit `D(X, t)` equation of a model and a reactant or product of a reaction. It spans two top-level blocks, so it is reported at the document root. The equation-count finding is independent: `Loss` writes an equation and declares no unknown."
   },
   "conflicting_derivative_separate_composes.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5412,6 +5690,7 @@
     "notes": "esm-libraries-spec \u00a74.7.5: a species is exempt only when ONE `operator_compose` entry names both the component holding the equation and the species' reaction system. Here one entry names `Loss` and another names `Chem`, which exempts nothing."
   },
   "undefined_variable_beside_left_hand_loop.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5432,6 +5711,7 @@
     "notes": "Structural invalid (esm-spec §4.3 \"Shadowing\"). The left-hand `faq` binds `k` over the whole equation, so `k` is not reported; `j` is bound by nothing and declared nowhere."
   },
   "bare_array_operand_beside_left_hand_loop.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5475,6 +5755,7 @@
     "notes": "esm-spec \u00a74.8.4: an inline subsystem at any depth is checked as a component of its own, typed by its own declarations (the top-level model's `length` in kg does not answer for the nested one in m), and each finding is at the pointer of the node that carries the defect, through every enclosing component."
   },
   "unparseable_unit_reaction_system.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5492,6 +5773,7 @@
     "notes": "CONFORMANCE_SPEC \u00a77.1.2: the pointer names the declaration that carries the defect, `/species/<name>` or `/parameters/<name>`, in an inline subsystem as at the top level."
   },
   "undefined_names_in_reaction_subsystem.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5521,6 +5803,7 @@
     "notes": "esm-spec \u00a74.9.5: every Expression in the document is checked, an inline reaction subsystem's included; \u00a74.6: a bare name is read in the component that carries it, so the enclosing system's `k_top` does not answer for it. Flatten refuses the document with the same codes."
   },
   "unresolved_scoped_ref_in_reaction_rate.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5544,6 +5827,7 @@
     "notes": "esm-spec \u00a74.6, \u00a74.9.3: a rate may reach another component by a scoped reference, read by its first segment as in a model; one that resolves nowhere is `unresolved_scoped_ref`, at every depth. Flatten refuses the document with the same code."
   },
   "pointer_escaped_names.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5617,6 +5901,7 @@
     "notes": "CONFORMANCE_SPEC \u00a77.1.3: `path` is the JSON Pointer of the node that carries the defect, so a '/' in a name is written '~1' and a '~' is written '~0' (RFC 6901). Messages and details write the name as authored."
   },
   "pointer_escaped_unit_names.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5644,6 +5929,7 @@
     "notes": "esm-spec \u00a74.8.4 with CONFORMANCE_SPEC \u00a77.1.3: each unreadable unit string is reported at its declaration's JSON Pointer, whose tokens escape '/' and '~' (RFC 6901)."
   },
   "variable_bounds_version_first_in_document_order.esm": {
+    "reference": "lean",
     "resolver_only": true,
     "schema_errors": [],
     "structural_errors": [],
@@ -5652,6 +5938,7 @@
     "notes": "Rejected at load with `variable_bounds_version_too_old` at `/models/M/variables/b/ub` (esm-spec \u00a76.3.2, version gate): `b` is declared before `a`, so its bound is the first such field in document order."
   },
   "unbound_index_symbol_derivative.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5675,6 +5962,7 @@
     "notes": "esm-spec \u00a76.3.1: only the bare-index definition `index(V, k) ~ faq{k}(\u2026)` takes its subscripts from the right-hand side's `output_idx`. A subscripted derivative does not, whether the subscript is inside or outside the `D`, so `k` is bound by nothing."
   },
   "index_set_size_negative_literal.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -5683,6 +5971,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a79.7.6 'Index-set size'). The document is schema-valid: the schema admits any integer or metaparameter expression as a size. The set is written with size -2; its name holds a `/`, which the pointer escapes (`/index_sets/x~1cell/size`)."
   },
   "index_set_size_negative_folded.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -5691,6 +5980,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a79.7.6 'Index-set size'). The document is schema-valid: the schema admits any integer or metaparameter expression as a size. The size `N - 3` folds to -2 at the default `N = 1`."
   },
   "index_set_size_negative_mounted.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -5699,6 +5989,7 @@
     "notes": "Resolver-level invalid (esm-spec \u00a79.7.6 'Index-set size'). The document is schema-valid: the schema admits any integer or metaparameter expression as a size. The mounted file's own default gives `N - 3 = 0`, which is legal; the mount edge binds `N = 1`, which makes it -2. The refusal comes from resolving the mount."
   },
   "index_set_size_undeclared_metaparameter.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [],
     "is_valid": true,
@@ -5707,6 +5998,7 @@
     "notes": "The interval size `G - 3` names no declared metaparameter. A root document cannot leave it open, with or without other import machinery (esm-spec \u00a79.7.6)."
   },
   "undefined_variable_in_implicit_equation.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5726,6 +6018,7 @@
     "is_valid": false
   },
   "undefined_variable_beside_faq_binder.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5745,6 +6038,7 @@
     "is_valid": false
   },
   "undefined_variable_beside_makearray_binder.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5764,6 +6058,7 @@
     "is_valid": false
   },
   "undefined_parameter_beside_faq_binder.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5783,6 +6078,7 @@
     "is_valid": false
   },
   "tendency_extent_mismatch.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5819,6 +6115,7 @@
     "is_valid": false
   },
   "initial_condition_extent_mismatch.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5855,6 +6152,7 @@
     "is_valid": false
   },
   "output_index_without_range.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5874,6 +6172,7 @@
     "is_valid": false
   },
   "repeated_output_index.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {
@@ -5893,6 +6192,7 @@
     "is_valid": false
   },
   "unbound_subscript_beside_called_definition.esm": {
+    "reference": "lean",
     "schema_errors": [],
     "structural_errors": [
       {

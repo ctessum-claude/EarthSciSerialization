@@ -32,7 +32,8 @@ Subcommands:
   fixtures    Every expected output the model owns is what the built `esm-lean`
               computes now: the document source formats, the canonical form and
               number spelling, the determinism goldens, the closed-function
-              scenarios and the inline-test goldens whose reference is Lean
+              scenarios, which documents are valid and the error codes of the
+              others, and the inline-test goldens whose reference is Lean
               (OWNED_TIERS). A model change that moves one fails here until the
               tier is regenerated, and a changed value needs the user's
               agreement (formal/README.md). Needs `lake build`.
@@ -729,6 +730,7 @@ GENERATED_TIERS = {
     "canonical": (SCRIPTS / "run-canonical-lean.py",),
     "determinism": (SCRIPTS / "run-determinism-conformance.py", "--bindings", "lean"),
     "closed_functions": (SCRIPTS / "run-closed-functions-lean.py", "--no-build"),
+    "validity": (SCRIPTS / "run-validity-lean.py",),
 }
 
 

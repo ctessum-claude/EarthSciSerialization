@@ -46,10 +46,8 @@ def registered_codes() -> frozenset[str]:
 
 CODES = registered_codes()
 # Codes with which Lean says that it does not model a document, as opposed to
-# refusing it, and errors that `esm-lean` does not look for: units are checked
-# by the `unit_registry` tier.
+# refusing it.
 UNMODELLED = {"unsupported_construct"}
-LEAN_OMITS = {"unit_inconsistency"}
 
 
 def code_of(message: str) -> str:
@@ -120,6 +118,12 @@ class Lean:
     def ask(self, request: dict) -> dict:
         answer: dict[str, Any] = {}
         try:
+            _, output, errors = self.run("validate", request["path"])
+            report = json.loads(output or "{}")
+            if not report.get("loads"):
+                answer["load_error"] = json.dumps(report["errors"]) if report else errors
+                return answer
+            answer["findings"] = report["errors"]
             status, _, errors = self.run("flatten", request["path"])
             if status:
                 answer["flatten_error"] = errors.strip() or f"exit {status}"
@@ -201,10 +205,9 @@ def differences(
             codes["lean"] = (code_of(late),)
         if set(codes["lean"]) & (UNMODELLED | {"uncoded"}):
             # The Lean model does not cover the document, so it has no verdict on it.
-            report("unmodelled", "lean", detail=answers["lean"].get("flatten_error") or late)
+            said = [answers["lean"].get(f"{stage}_error") for stage in STAGES]
+            report("unmodelled", "lean", detail=next(filter(None, [*said, late])))
             del codes["lean"], answers["lean"]
-        elif not codes["lean"] and {c for n in bindings for c in codes[n]} & LEAN_OMITS:
-            del codes["lean"]
 
     shown = ", ".join(f"{n}={'+'.join(c) or 'accepted'}" for n, c in sorted(codes.items()))
     if verdict:
@@ -221,14 +224,12 @@ def differences(
             if bool(refusals) != refuses:
                 report("accepts" if refuses else "refuses", name, refusals or usual, detail=shown)
     elif not split and any(codes.values()):
-        # Lean stops at the first error, so it may report fewer than the bindings.
-        usual = set(reference({n: codes[n] for n in bindings})) if bindings else set()
+        usual = set(reference(codes))
         for name, refusals in codes.items():
-            departs = set(refusals) - usual if name == "lean" else set(refusals) ^ usual
-            if departs:
+            if departs := set(refusals) ^ usual:
                 report("codes", name, departs, detail=shown)
 
-    listed = {n: a["findings"] for n, a in bindings.items() if "findings" in a}
+    listed = {n: a["findings"] for n, a in answers.items() if "findings" in a}
     for name, findings in listed.items():
         counts = Counter((f["code"], f["path"]) for f in findings)
         repeated = {c for (c, _), count in counts.items() if count > 1}

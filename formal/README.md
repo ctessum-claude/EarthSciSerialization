@@ -155,6 +155,8 @@ and the formal workflow fails when a committed one differs.
 | `canonical` | every `expected` and `expect_error` | `scripts/run-canonical-lean.py --write` |
 | `determinism` | every `expected` block | `scripts/run-determinism-conformance.py --write-golden --bindings lean` |
 | `tests/closed_functions` | every scenario | `scripts/run-closed-functions-lean.py --write` |
+| `tests/invalid/expected_errors.json` | the findings of the entries that say `"reference": "lean"`, and `lean_also`, the further findings of Lean that a binding need not report | the pins by hand, the rest with `scripts/run-validity-lean.py --write` |
+| `tests/conformance/refused_documents.json` | the error codes of every document under `tests/conformance` that Lean refuses; it finds nothing in the others, in `tests/valid` and in `lib` (`unsupported_construct`: the model does not cover the document) | the same |
 | `interp_templates`, `datetime_templates`, `static_array_semantics`, `recurrence`, `assertion_nonfinite` | every golden, and the faults of the fault fixtures | `scripts/run-inline-tests-conformance.py --manifest <manifest> --write-golden --bindings lean --compiler interpreter` |
 | `faq_stepped_ranges`, `array_expression_forms`, `broadcast_alignment`, `native_model_shapes`, `declared_shape_cover`, `template_array_args`, `bool_and_or_reductions`, `faq_pointwise_filter`, `scalar_operator_semantics`, `relational_templates`, `geometry_templates` | the goldens of the fixtures that name `lean` | the same |
 | `pde_inline_dead_observed`, `pde_inline_observed_rank2`, `pde_inline_observed_param_rank2`, `static_evaluation_assertions` | the goldens that name `lean` | `scripts/run-lean-inline-tests.py --manifest <manifest> --write-golden` |
