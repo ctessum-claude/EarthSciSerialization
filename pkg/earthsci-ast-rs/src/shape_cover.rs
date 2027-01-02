@@ -449,6 +449,7 @@ pub(crate) fn first_repeated(outputs: &[String]) -> Option<&str> {
 }
 
 /// What is wrong with the `output_idx` of a `faq` (esm-spec §4.3.1).
+#[derive(Clone)]
 pub(crate) struct OutputIndexFault {
     pub code: StructuralErrorCode,
     pub message: String,
@@ -546,6 +547,14 @@ pub(crate) enum Axis {
 }
 
 type Bindings = Vec<(String, Axis)>;
+type OutputCall = (String, Bindings);
+
+// Keep nested calls separate so two definitions reaching the same faulty
+// call report it only once per field, in traversal order.
+enum OutputFinding {
+    Fault(OutputIndexFault),
+    Call(OutputCall),
+}
 
 fn resolve_axis(env: &[(String, Axis)], name: String) -> Axis {
     env.iter()
@@ -560,7 +569,7 @@ pub(crate) struct OutputIndexCheck<'a> {
     /// Per definition, its parameters that name an output index, there or in a
     /// definition it calls. Only these tell two calls of it apart.
     naming: HashMap<String, Arc<BTreeSet<String>>>,
-    checked: HashSet<(String, Bindings)>,
+    checked: HashMap<OutputCall, Vec<OutputFinding>>,
 }
 
 impl<'a> OutputIndexCheck<'a> {
@@ -568,7 +577,7 @@ impl<'a> OutputIndexCheck<'a> {
         Self {
             registry,
             naming: HashMap::new(),
-            checked: HashSet::new(),
+            checked: HashMap::new(),
         }
     }
 
@@ -613,24 +622,50 @@ impl<'a> OutputIndexCheck<'a> {
             .enumerate()
             .map(|(i, p)| (p.clone(), Axis::Open(i)))
             .collect();
-        let mut faults = Vec::new();
-        self.visit(e, &env, &mut faults);
-        faults.into_iter().next()
+        self.findings(e, &env).into_iter().next()
     }
 
     /// Every fault in `e`, an expression outside a definition, whatever was
     /// checked before.
     pub(crate) fn faults(&mut self, e: &Expr) -> Vec<OutputIndexFault> {
-        self.checked.clear();
+        self.findings(e, &Vec::new())
+    }
+
+    fn findings(&mut self, e: &Expr, env: &Bindings) -> Vec<OutputIndexFault> {
+        let mut found = Vec::new();
+        self.visit(e, env, &mut found);
         let mut faults = Vec::new();
-        self.visit(e, &Vec::new(), &mut faults);
+        self.report(&found, &mut HashSet::new(), &mut faults);
         faults
     }
 
-    fn visit(&mut self, e: &Expr, env: &Bindings, faults: &mut Vec<OutputIndexFault>) {
+    fn report<'b>(
+        &'b self,
+        found: &'b [OutputFinding],
+        seen: &mut HashSet<&'b OutputCall>,
+        faults: &mut Vec<OutputIndexFault>,
+    ) {
+        for finding in found {
+            match finding {
+                OutputFinding::Fault(fault) => faults.push(fault.clone()),
+                OutputFinding::Call(key) => {
+                    if seen.insert(key) {
+                        self.report(&self.checked[key], seen, faults);
+                    }
+                }
+            }
+        }
+    }
+
+    fn visit(&mut self, e: &Expr, env: &Bindings, faults: &mut Vec<OutputFinding>) {
         let Expr::Operator(node) = e else { return };
         if node.op == "faq" {
-            faults.extend(OutputIndices::of(node).faults(env));
+            faults.extend(
+                OutputIndices::of(node)
+                    .faults(env)
+                    .into_iter()
+                    .map(OutputFinding::Fault),
+            );
         } else if let Some(call) = reference_node(node)
             && let Some(d) = self.registry.resolve(&call)
             && let Some(body) = &d.body
@@ -647,8 +682,15 @@ impl<'a> OutputIndexCheck<'a> {
                     (p.clone(), value)
                 })
                 .collect();
-            if self.checked.insert((d.name.clone(), bindings.clone())) {
-                self.visit(body, &bindings, faults);
+            let key = (d.name.clone(), bindings);
+            if !self.checked.contains_key(&key) {
+                self.checked.insert(key.clone(), Vec::new());
+                let mut found = Vec::new();
+                self.visit(body, &key.1, &mut found);
+                self.checked.insert(key.clone(), found);
+            }
+            if !self.checked[&key].is_empty() {
+                faults.push(OutputFinding::Call(key));
             }
         }
         node.for_each_child(&mut |c| self.visit(c, env, faults));
@@ -1426,6 +1468,24 @@ mod tests {
     use serde_json::{Value, json};
 
     const DEPTH: usize = 64;
+
+    #[test]
+    fn shared_output_checks_replay_once_per_equation_field() {
+        let mut args = vec![json!("y"); 1024];
+        args.push(json!({"op":"faq","args":[],"output_idx":["x"],
+            "ranges":{"q":[1,3]},"expr":2}));
+        let entries = json!({"s1":{"params":["x","y"],"body":{"op":"+","args":args}}});
+        let registry = OperatorRegistry::from_json(entries.as_object().unwrap().iter());
+        let mut check = OutputIndexCheck::new(&registry);
+        for i in 0..32 {
+            for (axis, count) in [("q", 0), ("z", 1)] {
+                let call = apply(1, &json!(axis), &json!(i));
+                let rhs = serde_json::from_value(json!({"op":"+","args":[call,call]})).unwrap();
+                assert_eq!(check.faults(&rhs).len(), count);
+            }
+        }
+        assert_eq!(check.checked.len(), 2);
+    }
 
     #[test]
     fn forwarding_outputs_keep_one_binding_per_definition() {
