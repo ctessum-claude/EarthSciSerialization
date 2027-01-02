@@ -112,59 +112,59 @@ An operator over a run-time list of cells (`:cells`) or columns (`:columns`)
 [`lane_layout`](@ref). One build serves every batch size. Reentrant across
 distinct workspaces: each [`rhs_workspace`](@ref) owns its lane buffers.
 """
-struct LaneProgram{F}
-    op::RhsProgram
-    sets::Vector{String}
-    C::Int
-    f!::F
-    internal::StateLayout
-    layout::LaneLayout
-    index_bufs::Vector{Vector{Float64}}   # per lane set, the live lane-index buffer
-    gathers::Vector{_LaneGather}
-    gather_slots::Vector{Int}        # per gather, its source's forcing slot (0: const)
-    gplans::Vector{_LaneGatherPlan}  # per gather, its compiled subscripts
+mutable struct LaneProgram{F}   # of constant fields: a call passes a reference, not a copy with its kernels
+    const op::RhsProgram
+    const sets::Vector{String}
+    const C::Int
+    const f!::F
+    const internal::StateLayout
+    const layout::LaneLayout
+    const index_bufs::Vector{Vector{Float64}}   # per lane set, the live lane-index buffer
+    const gathers::Vector{_LaneGather}
+    const gather_slots::Vector{Int}        # per gather, its source's forcing slot (0: const)
+    const gplans::Vector{_LaneGatherPlan}  # per gather, its compiled subscripts
     # The gathers that read the same position at every cell, in order of
     # their first (`_lane_gather_groups`): a call computes the position once
     # per group and lane.
-    ggroups::Vector{Vector{Int}}
-    gflat::Vector{Vector{Float64}}   # per gather of const data, that data (else empty)
-    exts::Vector{Int}                # per lane set, its extent
-    ucopy::Vector{_LaneCopy}
-    uread::Vector{_LaneCopy}         # those of `ucopy` whose state the program reads
-    acopy::Vector{_LaneCopy}
-    params::Dict{String, Int}
-    shared::_RhsShared
+    const ggroups::Vector{Vector{Int}}
+    const gflat::Vector{Vector{Float64}}   # per gather of const data, that data (else empty)
+    const exts::Vector{Int}                # per lane set, its extent
+    const ucopy::Vector{_LaneCopy}
+    const uread::Vector{_LaneCopy}         # those of `ucopy` whose state the program reads
+    const acopy::Vector{_LaneCopy}
+    const params::Dict{String, Int}
+    const shared::_RhsShared
     # The live buffer of each lane's time (U19), the last lane buffer of a
     # workspace; `nothing` when the program reads no per-lane time.
-    tbuf::Union{Nothing, Vector{Float64}}
+    const tbuf::Union{Nothing, Vector{Float64}}
     # The observeds of `t` evaluated once per call at one time (no lane set),
     # which a call at mixed times refuses.
-    tshared::Vector{String}
+    const tshared::Vector{String}
     # The observeds of `t` computed per lane that read one of `tshared`, which
     # the refusal names too.
-    treaders::Vector{String}
+    const treaders::Vector{String}
     # `:cells` lanes over no index set (`_scalar_lanes`): each lane is the
     # whole 0-d model, evaluated by the operator's own program at the lane's
     # state and time.
-    scalar::Bool
+    const scalar::Bool
     # What each optimization pass did for this program (API_SPEC §5.8): the
     # Problem's document passes, then the backend passes of the lane build
     # (the operator's own, for lanes over no index set).
-    passes::Vector{PassRecord}
+    const passes::Vector{PassRecord}
     # The entries of each run-time geometry table of a workspace
     # (`RhsWorkspace.gbufs`) that a call sets to its active lanes
     # (`_lane_geometry!`): `(position, kind, value)`.
-    geo::Vector{Vector{NTuple{3, Int}}}
+    const geo::Vector{Vector{NTuple{3, Int}}}
     # A fixed-bound section evaluates inactive lanes and needs their inputs.
-    pad_lanes::Bool
+    const pad_lanes::Bool
     # The scalar parameters a lane has its own value of (`lanes`' `inputs`):
     # their names, their positions in the parameter vector and, per name, the
     # observeds of it evaluated once per call (no lane form), which a call
     # whose lanes hold other values than the parameter vector refuses. Their
     # live buffers follow the gathers in a workspace's lane buffers.
-    inputs::Vector{String}
-    islots::Vector{Int}
-    ishared::Vector{Vector{String}}
+    const inputs::Vector{String}
+    const islots::Vector{Int}
+    const ishared::Vector{Vector{String}}
 
     # Share inference and native code across kernel types. The constructed
     # program still carries the concrete lane kernel type for evaluation.

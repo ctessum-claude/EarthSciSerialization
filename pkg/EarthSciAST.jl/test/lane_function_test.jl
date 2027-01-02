@@ -335,3 +335,11 @@ end
     @test EarthSciAST.cell_program(op, ["x"]; chunk = 8) !== cp
     @test EarthSciAST.cell_program(rhs_program(esm_problem(_lf_pass_doc(), (0.0, 1.0))), ["x"]; chunk = 4) !== cp
 end
+
+# A caller that holds programs of several types calls them through a field of no
+# concrete type, where Julia may allocate a copy of the program for each call: it
+# must be a few references, whatever the program holds.
+@testset "a program is passed by reference" begin
+    cp = EarthSciAST.cell_program(rhs_program(esm_problem(_lf_pass_doc(), (0.0, 1.0))), ["x"]; chunk = 4)
+    @test sizeof(typeof(cp)) == sizeof(Int) * fieldcount(typeof(cp))
+end
