@@ -2984,6 +2984,7 @@ fn validate_aggregate_constraints(
     // are compared once every member has one.
     let groups = recurrence_groups_in(&model.variables, &model.equations, operators);
     let recurrence_ops = crate::operator_refs::Instances::new(operators.clone());
+    let mut output_indices = crate::shape_cover::OutputIndexCheck::new(operators);
     let mut frames: Vec<(usize, &str, RecurrenceFrame)> = Vec::new();
     let ragged_sets = esm_file
         .index_sets
@@ -3015,6 +3016,14 @@ fn validate_aggregate_constraints(
             );
             for (field, expr) in [("lhs", &equation.lhs), ("rhs", &equation.rhs)] {
                 let field_path = || format!("{model_path}/equations/{eq_idx}/{field}");
+                for fault in output_indices.faults(expr) {
+                    errors.push(StructuralError {
+                        path: field_path(),
+                        code: fault.code,
+                        message: fault.message,
+                        details: fault.details,
+                    });
+                }
                 check_aggregates_in_expr(
                     expr,
                     &field_path,
@@ -4614,16 +4623,15 @@ fn check_aggregates_in_expr(
         return;
     };
     if node.op == "faq" {
-        let path = field_path();
-        for fault in crate::shape_cover::OutputIndices::of(node).faults(&[]) {
-            errors.push(StructuralError {
-                path: path.clone(),
-                code: fault.code,
-                message: fault.message,
-                details: fault.details,
-            });
-        }
-        check_aggregate_node(node, &path, esm_file, is_state, var_shapes, named, errors);
+        check_aggregate_node(
+            node,
+            &field_path(),
+            esm_file,
+            is_state,
+            var_shapes,
+            named,
+            errors,
+        );
     }
     node.for_each_child(&mut |child| {
         check_aggregates_in_expr(

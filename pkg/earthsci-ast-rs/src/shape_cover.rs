@@ -605,22 +605,32 @@ impl<'a> OutputIndexCheck<'a> {
     }
 
     /// The first fault in `e`, the body of a definition with `params` or an
-    /// expression outside one.
+    /// expression outside one. A call checked for an earlier expression is not
+    /// checked again.
     pub(crate) fn fault(&mut self, e: &Expr, params: &[String]) -> Option<OutputIndexFault> {
         let env = params
             .iter()
             .enumerate()
             .map(|(i, p)| (p.clone(), Axis::Open(i)))
             .collect();
-        self.visit(e, &env)
+        let mut faults = Vec::new();
+        self.visit(e, &env, &mut faults);
+        faults.into_iter().next()
     }
 
-    fn visit(&mut self, e: &Expr, env: &Bindings) -> Option<OutputIndexFault> {
-        let Expr::Operator(node) = e else { return None };
+    /// Every fault in `e`, an expression outside a definition, whatever was
+    /// checked before.
+    pub(crate) fn faults(&mut self, e: &Expr) -> Vec<OutputIndexFault> {
+        self.checked.clear();
+        let mut faults = Vec::new();
+        self.visit(e, &Vec::new(), &mut faults);
+        faults
+    }
+
+    fn visit(&mut self, e: &Expr, env: &Bindings, faults: &mut Vec<OutputIndexFault>) {
+        let Expr::Operator(node) = e else { return };
         if node.op == "faq" {
-            if let Some(fault) = OutputIndices::of(node).faults(env).into_iter().next() {
-                return Some(fault);
-            }
+            faults.extend(OutputIndices::of(node).faults(env));
         } else if let Some(call) = reference_node(node)
             && let Some(d) = self.registry.resolve(&call)
             && let Some(body) = &d.body
@@ -637,19 +647,11 @@ impl<'a> OutputIndexCheck<'a> {
                     (p.clone(), value)
                 })
                 .collect();
-            if self.checked.insert((d.name.clone(), bindings.clone()))
-                && let Some(fault) = self.visit(body, &bindings)
-            {
-                return Some(fault);
+            if self.checked.insert((d.name.clone(), bindings.clone())) {
+                self.visit(body, &bindings, faults);
             }
         }
-        let mut fault = None;
-        node.for_each_child(&mut |c| {
-            if fault.is_none() {
-                fault = self.visit(c, env);
-            }
-        });
-        fault
+        node.for_each_child(&mut |c| self.visit(c, env, faults));
     }
 }
 
