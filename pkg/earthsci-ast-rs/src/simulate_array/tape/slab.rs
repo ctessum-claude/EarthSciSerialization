@@ -116,22 +116,22 @@ pub(super) fn color_slab(prog: &mut TapeProgram) {
     }
     let mut storages = assignment.storages;
 
-    // Flat offsets + summary.
+    // Flat offsets + summary: the kept storages after the others, so that
+    // an executor can hold them apart.
     let mut offset = 0usize;
     let mut const_elems = 0usize;
     let mut segment_elems = 0usize;
     let mut recycled_elems = 0usize;
-    for st in &mut storages {
-        st.offset = offset;
-        offset += st.elems;
-        if st.dedicated {
-            match st.cadence {
-                Cadence::Const => const_elems += st.elems,
-                Cadence::Segment => segment_elems += st.elems,
-                Cadence::Continuous => recycled_elems += st.elems,
-            }
-        } else {
-            recycled_elems += st.elems;
+    for kept in [false, true] {
+        for st in storages.iter_mut().filter(|st| st.kept() == kept) {
+            st.offset = offset;
+            offset += st.elems;
+            let elems = match st.cadence {
+                Cadence::Const if kept => &mut const_elems,
+                Cadence::Segment if kept => &mut segment_elems,
+                _ => &mut recycled_elems,
+            };
+            *elems += st.elems;
         }
     }
     prog.slab = SlabLayout {

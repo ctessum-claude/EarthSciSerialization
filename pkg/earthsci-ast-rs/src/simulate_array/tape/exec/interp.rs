@@ -52,6 +52,7 @@ pub(super) fn run_range(
     let TapeExec {
         invalid_forcing,
         slab: slab_vec,
+        kept,
         slot_off,
         obs,
         parked,
@@ -81,7 +82,12 @@ pub(super) fn run_range(
     let simd = *simd;
     let prog = env.prog;
     let slot_off: &[usize] = slot_off;
-    let slab = Slab::new(&mut slab_vec[*frame_off..], slot_off, &prog.tables.slots);
+    let slab = Slab::new(
+        &mut slab_vec[*frame_off..],
+        kept,
+        slot_off,
+        &prog.tables.slots,
+    );
     pending.clear();
 
     // The open recurrence sweep, if any: the `Sweep` instruction's position
@@ -1704,6 +1710,7 @@ pub(super) unsafe fn run_frames(
                     let p = unsafe { slab.as_mut_ptr().add(k * l) };
                     Slab::new(
                         unsafe { std::slice::from_raw_parts_mut(p, l) },
+                        &mut [],
                         slot_off,
                         slots,
                     )
@@ -1790,7 +1797,7 @@ fn frame_slab<'a>(
     slot_off: &'a [usize],
     slots: &[SlotDesc],
 ) -> Slab<'a> {
-    Slab::new(&mut slab[k * l..(k + 1) * l], slot_off, slots)
+    Slab::new(&mut slab[k * l..(k + 1) * l], &mut [], slot_off, slots)
 }
 
 /// The environments of a batched execution's `n` frames, made on demand:

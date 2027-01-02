@@ -1,12 +1,18 @@
-//! The slabs of function contexts whose calls return their result and are
-//! done with: the calls of a CONST or SEGMENT section, which runs again only
-//! when the parameters or the forcing change (see `interp::keeps_frames`).
+//! The slabs of contexts that are done with theirs when a run ends:
+//!
+//! * a program's own ([`super::run_tape_inputs`]), which holds apart the few
+//!   values one call leaves for the next ([`super::KEPT`]), and the
+//!   transposed copy of the state some programs read, filled at every call
+//!   ([`super::StateMirror`]);
+//! * those of the functions a CONST or SEGMENT section calls, which runs
+//!   again only when the parameters or the forcing change (see
+//!   `interp::keeps_frames`).
 //!
 //! Such a context stays allocated between its runs, but its slab does not
 //! belong to it: [`take`] lends it one for a run and [`give`] takes it back,
 //! with no value in it kept. So a thread holds as many slabs as contexts
-//! were running at once on it, however many functions its programs call, and
-//! a run after the first makes no allocator call.
+//! were running at once on it, however many programs it runs and functions
+//! they call, and a run after the first makes no allocator call.
 //!
 //! A slab lent holds whatever its last borrower left. A test build fills it
 //! with values no program computes first, so an instruction that relied on a
@@ -14,10 +20,10 @@
 
 use std::cell::RefCell;
 
-/// The most elements of a new slab kept from a program's first priming. A
-/// program built to run once (a regridding evaluated at build time) may need
-/// gigabytes, which no later run would use. A slab lent to a program that
-/// has primed before is kept whatever its size.
+/// The most elements of a new slab kept from a function's first priming, or
+/// from a program that runs once ([`super::TapeCtx::run_once`]): a regridding
+/// evaluated at build time may need gigabytes, which no later run would use.
+/// Any other slab is kept whatever its size.
 pub(super) const FIRST_KEPT: usize = 1 << 20;
 
 thread_local! {
@@ -86,8 +92,11 @@ mod tests {
     use super::*;
     use crate::simulate_array::tape::{
         batch_tests::many_lookups,
-        test_support::{compile, superop_cfg},
+        test_support::{
+            assert_bits_eq, compile, d_eq, doc, fast_dy, ix, op, scratch_with, superop_cfg,
+        },
     };
+    use serde_json::json;
     use std::{collections::HashSet, sync::Arc};
 
     fn frames() -> FuncFrames {
@@ -97,6 +106,49 @@ mod tests {
             .0
             .unwrap();
         FuncFrames::new(&prog.funcs[0], true)
+    }
+
+    /// Programs run in turn on one thread work in one slab, as large as the
+    /// largest needs, and each finds the values its CONST section computed
+    /// where it left them.
+    #[test]
+    fn programs_in_turn_share_one_slab_and_keep_their_own_values() {
+        clear();
+        let mut runs: Vec<_> = [64, 8, 32]
+            .into_iter()
+            .map(|n| {
+                let u = || ix("u", vec![json!("i")]);
+                let fixed = op("sin", vec![op("*", vec![json!("p"), json!("i")])]);
+                let varies = op("sin", vec![op("*", vec![u(), json!("t")])]);
+                let compiled = compile(doc(
+                    json!({
+                        "p": {"type": "parameter", "default": 0.5},
+                        "u": {"type": "unknown", "shape": ["i"]}
+                    }),
+                    vec![d_eq("u", n, op("*", vec![fixed, varies]))],
+                ));
+                let prog = compiled.build_tape_opts(&HashSet::new(), None).0.unwrap();
+                let (kept, lent) = (prog.slab.kept_elems(), prog.slab.recycled_elems);
+                assert!(kept >= n as usize && lent >= n as usize, "{kept} {lent}");
+                let scratch = scratch_with(&compiled, prog);
+                let exec = &scratch.tape.as_ref().unwrap().exec;
+                assert_eq!((exec.kept.len(), exec.slab.len()), (kept, 0));
+                (compiled, scratch, n as usize, lent)
+            })
+            .collect();
+        let largest = runs.iter().map(|r| r.3).max().unwrap();
+        for t in [1.0, 2.0] {
+            for (compiled, scratch, n, _) in &mut runs {
+                let state: Vec<f64> = (0..*n).map(|i| 1.0 + i as f64 / 7.0).collect();
+                let want: Vec<f64> = (0..*n)
+                    .map(|i| (0.5 * (i + 1) as f64).sin() * (state[i] * t).sin())
+                    .collect();
+                let dy = fast_dy(compiled, scratch, &state, t, &[0.5]);
+                assert_bits_eq(&dy, &want, "a call after another program's");
+                assert_eq!(free_lens(), [largest]);
+            }
+        }
+        clear();
     }
 
     #[test]

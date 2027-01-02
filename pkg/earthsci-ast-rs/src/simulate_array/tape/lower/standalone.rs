@@ -344,6 +344,7 @@ pub(super) fn run_standalone_export(
     let var_shapes: IndexMap<String, VarShape> = IndexMap::new();
     let forcing: RefCell<HashMap<String, ndarray::ArrayD<f64>>> = RefCell::new(HashMap::new());
     let mut ctx = super::super::TapeCtx::new(std::sync::Arc::new(prog));
+    ctx.run_once();
     ctx.set_exports_active(true);
     crate::simulate_array::take_const_array_oob();
     super::super::run_tape_call(

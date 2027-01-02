@@ -4004,7 +4004,8 @@ impl Bail {
 pub(crate) struct StorageDesc {
     /// Capacity in elements, large enough for every slot that uses it.
     pub elems: usize,
-    /// Flat `f64` offset within the slab.
+    /// Flat `f64` offset within the slab: the storages a call may be lent
+    /// come first, the kept ones after them ([`SlabLayout::kept`]).
     pub offset: usize,
     /// Section whose lifetime this storage belongs to. CONST/SEGMENT storages
     /// holding cross-section-live values are dedicated (never recycled).
@@ -4012,6 +4013,15 @@ pub(crate) struct StorageDesc {
     /// `true` when the storage holds a value read by a LATER section and is
     /// therefore never recycled.
     pub dedicated: bool,
+}
+
+impl StorageDesc {
+    /// Whether the storage holds a value from one call to the next: what the
+    /// CONST or SEGMENT section computed for a later one. Every other storage
+    /// is written before it is read in every call.
+    pub(crate) fn kept(&self) -> bool {
+        self.dedicated && self.cadence != Cadence::Continuous
+    }
 }
 
 /// Slab layout summary produced by liveness + greedy interval coloring.
@@ -4024,8 +4034,26 @@ pub(crate) struct SlabLayout {
     pub const_elems: usize,
     /// Elements held by dedicated SEGMENT storages.
     pub segment_elems: usize,
-    /// Elements in recycled (within-section) storages.
+    /// Elements in the storages that hold nothing between calls.
     pub recycled_elems: usize,
+}
+
+/// Set in the slab offset of a kept storage's slot, in a program that holds
+/// its kept values apart from the slab it is lent: the offset without it is
+/// in the kept values. No allocation reaches this many elements.
+pub(crate) const KEPT: usize = 1 << (usize::BITS - 2);
+
+impl SlabLayout {
+    /// Elements in the storages that hold values from one call to the next.
+    pub(crate) fn kept_elems(&self) -> usize {
+        self.total_elems - self.recycled_elems
+    }
+
+    /// Where storage `st` is among the kept values, if it is one of them.
+    pub(crate) fn kept_range(&self, st: &StorageDesc) -> Option<std::ops::Range<usize>> {
+        let at = st.offset.checked_sub(self.recycled_elems)?;
+        st.kept().then(|| at..at + st.elems)
+    }
 }
 
 /// The tables a program's instructions index, and the slots they define:

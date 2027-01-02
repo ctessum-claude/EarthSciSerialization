@@ -127,7 +127,13 @@ impl Prepared {
                 if s.storage == u32::MAX {
                     usize::MAX
                 } else {
-                    prog.slab.storages[s.storage as usize].offset
+                    let st = &prog.slab.storages[s.storage as usize];
+                    match prog.slab.kept_range(st) {
+                        // The frames of a function's batch each hold the
+                        // whole slab ([`super::exec`]).
+                        Some(at) if !prog.is_function => at.start | KEPT,
+                        _ => st.offset,
+                    }
                 }
             })
             .collect();

@@ -306,11 +306,10 @@ fn fused_operands_follow_a_replan_in_the_same_slab() {
     // can do for a slot sharing storage across tasks.
     initial.slot_off[slot] = initial.slab_len.max(next.slab_len);
     initial.slab_len = initial.slot_off[slot] + prog.tables.slots[slot].elems();
-    ctx.exec.slab.resize(initial.slab_len, 0.0);
+    ctx.exec.lent_len = initial.slab_len;
     ctx.exec.slot_off.clone_from(&initial.slot_off);
     ctx.exec.plan = Some(initial);
-    let slab = ctx.exec.slab.as_ptr();
-    let slab_len = ctx.exec.slab.len();
+    let slab_len = ctx.exec.lent_len;
     let offsets = ctx.exec.slot_off.as_ptr();
     let state = seeded_state(compiled.state_variable_names().len(), 7, 0.9, 1.1);
     let params = compiled.debug_resolve_params(&HashMap::new());
@@ -348,8 +347,7 @@ fn fused_operands_follow_a_replan_in_the_same_slab() {
         }
     });
     assert_eq!(ctx.exec.layout, 1);
-    assert_eq!(ctx.exec.slab.as_ptr(), slab);
-    assert_eq!(ctx.exec.slab.len(), slab_len);
+    assert_eq!(ctx.exec.lent_len, slab_len);
     assert_eq!(ctx.exec.slot_off.as_ptr(), offsets);
     assert_eq!(ctx.exec.slot_off[slot], next.slot_off[slot]);
 
@@ -748,9 +746,9 @@ fn independent_chains_share_the_storage_a_plan_adds() {
     let (phases, added) = plan.phases_and_added(&prog);
     // Padding to a cache line aside, the plan adds at most the program's own.
     assert!(
-        added <= prog.slab.total_elems + 8 * prog.tables.slots.len(),
+        added <= prog.slab.recycled_elems + 8 * prog.tables.slots.len(),
         "{added} elements added to a slab of {}",
-        prog.slab.total_elems
+        prog.slab.recycled_elems
     );
     // Every tracer is a call, an assembly, a read of it and a write, and
     // depends on no other: no more phases than that, whatever their number.

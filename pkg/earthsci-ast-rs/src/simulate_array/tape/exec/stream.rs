@@ -46,8 +46,10 @@ mod space {
     pub(super) const TIME: u64 = 7;
     /// The stream's literals.
     pub(super) const LITS: u64 = 8;
+    /// The values the program keeps between calls.
+    pub(super) const KEPT: u64 = 9;
     /// The first constant payload read in place.
-    pub(super) const FIRST_FREE: u64 = 9;
+    pub(super) const FIRST_FREE: u64 = 10;
     pub(super) const MOST: u64 = 255;
 }
 
@@ -64,6 +66,14 @@ impl Addr {
     fn new(space: u64, off: usize) -> Addr {
         debug_assert!(off as u64 <= OFFSET);
         Addr(space << SPACE_SHIFT | off as u64)
+    }
+
+    /// The slab offset `off` of a slot layout ([`Slab::at`]).
+    fn in_slab(off: usize) -> Addr {
+        match off & KEPT {
+            0 => Addr::new(space::SLAB, off),
+            _ => Addr::new(space::KEPT, off & !KEPT),
+        }
     }
 
     /// `n` elements further on.
@@ -334,7 +344,7 @@ impl Stream {
 impl Encoder<'_> {
     fn slot(&self, s: SlotId) -> Option<Addr> {
         let off = self.lay.slot_off[s as usize];
-        (off != usize::MAX).then(|| Addr::new(space::SLAB, off))
+        (off != usize::MAX).then(|| Addr::in_slab(off))
     }
 
     /// The payload `d` in place.
@@ -380,7 +390,7 @@ impl Encoder<'_> {
 
     fn scalar(&mut self, o: &Operand) -> Option<Addr> {
         Some(match scalar_src(self.prog, o, self.lay.slot_off)? {
-            ScalarSrc::Slot(off) => Addr::new(space::SLAB, off),
+            ScalarSrc::Slot(off) => Addr::in_slab(off),
             ScalarSrc::Lit(v) => self.literal(v),
             ScalarSrc::Param(p) => Addr::new(space::PARAMS, p as usize),
             ScalarSrc::Time => Addr::new(space::TIME, 0),
@@ -695,7 +705,7 @@ impl Encoder<'_> {
         let outs: SmallVec<[Option<Addr>; 4]> = (fs.outputs.iter())
             .map(
                 |&(_, slot)| match OutputAt::new(slot, self.lay.slot_off, self.lay.dy_home) {
-                    OutputAt::Slab(off) => Some(Addr::new(space::SLAB, off)),
+                    OutputAt::Slab(off) => Some(Addr::in_slab(off)),
                     OutputAt::Derivative(off) => Some(Addr::new(space::DY, off)),
                     OutputAt::Unstored => None,
                 },
@@ -704,7 +714,7 @@ impl Encoder<'_> {
         let red = match (&fs.reduce, g.fold) {
             (Some(r), Some(k)) => {
                 let acc = match OutputAt::new(r.out, self.lay.slot_off, self.lay.dy_home) {
-                    OutputAt::Slab(off) => Addr::new(space::SLAB, off),
+                    OutputAt::Slab(off) => Addr::in_slab(off),
                     OutputAt::Derivative(off) => Addr::new(space::DY, off),
                     OutputAt::Unstored => return None,
                 };
@@ -972,8 +982,9 @@ impl Stream {
         }
         let time = env.t;
         let bases = &mut self.tables.bases;
+        let [lent, kept] = slab.bases();
         bases.0[..space::FIRST_FREE as usize].copy_from_slice(&[
-            slab.at(0),
+            lent,
             env.state.as_ptr().cast_mut(),
             env.state_rm.as_ptr().cast_mut(),
             env.params.as_ptr().cast_mut(),
@@ -982,6 +993,7 @@ impl Stream {
             regs,
             (&raw const time).cast_mut(),
             self.lits.as_ptr().cast_mut(),
+            kept,
         ]);
         let words = &self.words[span.words.0 as usize..span.words.1 as usize];
         let table = &mut self.tables.at[..];
@@ -1294,9 +1306,9 @@ mod tests {
             assert_eq!(s.tables.at.last().unwrap().step, BLOCK);
 
             // Move the slab slots and advance the generation as a call plan does.
-            ctx.exec.slab.push(0.0);
+            ctx.exec.lent_len += 1;
             for off in &mut ctx.exec.slot_off {
-                if *off != usize::MAX {
+                if *off != usize::MAX && *off & KEPT == 0 {
                     *off += 1;
                 }
             }

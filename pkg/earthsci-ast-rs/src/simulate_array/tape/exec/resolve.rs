@@ -29,6 +29,10 @@ pub(super) use super::super::layout::{cm_strides, rm_strides};
 pub(super) struct Slab<'a> {
     ptr: *mut f64,
     len: usize,
+    /// The program's kept values, where it holds them apart: the offsets
+    /// with [`KEPT`] set.
+    kept: *mut f64,
+    kept_len: usize,
     slot_off: &'a [usize],
     /// The handle stands for the exclusive borrow of the slab it was made
     /// from.
@@ -36,23 +40,48 @@ pub(super) struct Slab<'a> {
 }
 
 impl<'a> Slab<'a> {
-    /// The handle over `slab`, laid out by `slot_off`, for a program whose
-    /// slots `slots` describes. Every slot a storage holds must lie in
-    /// `slab`; a debug build checks it here.
-    pub(super) fn new(slab: &'a mut [f64], slot_off: &'a [usize], slots: &[SlotDesc]) -> Self {
+    /// The handle over `slab` and the kept values `kept` (empty where the
+    /// slab holds them too), laid out by `slot_off`, for a program whose
+    /// slots `slots` describes. Every slot a storage holds must lie in one
+    /// of the two; a debug build checks it here.
+    pub(super) fn new(
+        slab: &'a mut [f64],
+        kept: &'a mut [f64],
+        slot_off: &'a [usize],
+        slots: &[SlotDesc],
+    ) -> Self {
+        let slab = Slab {
+            ptr: slab.as_mut_ptr(),
+            len: slab.len(),
+            kept: kept.as_mut_ptr(),
+            kept_len: kept.len(),
+            slot_off,
+            _slab: std::marker::PhantomData,
+        };
         debug_assert!(
             slot_off
                 .iter()
                 .zip(slots)
-                .all(|(&o, d)| o == usize::MAX || o + d.elems() <= slab.len()),
+                .all(|(&o, d)| o == usize::MAX || slab.holds(o, d.elems())),
             "a slot lies outside the slab"
         );
-        Slab {
-            ptr: slab.as_mut_ptr(),
-            len: slab.len(),
-            slot_off,
-            _slab: std::marker::PhantomData,
+        slab
+    }
+
+    /// Whether the `n` elements from offset `off` on lie in the slab or in
+    /// the kept values.
+    fn holds(&self, off: usize, n: usize) -> bool {
+        match off & KEPT {
+            0 => off + n <= self.len,
+            _ => (off & !KEPT) + n <= self.kept_len,
         }
+    }
+
+    /// The slab's and the kept values' base pointers, for a decoded form
+    /// that tells the two apart itself.
+    #[inline(always)]
+    pub(super) fn bases(&self) -> [*mut f64; 2] {
+        [self.ptr, self.kept]
     }
 
     /// The current layout's slot offsets, for operand decoding.
@@ -64,9 +93,7 @@ impl<'a> Slab<'a> {
     /// the slab.
     #[inline(always)]
     pub(super) fn slot(&self, s: SlotId) -> *mut f64 {
-        let off = self.slot_off[s as usize];
-        debug_assert!(off <= self.len, "slot {s} is not in the slab");
-        self.ptr.wrapping_add(off)
+        self.at(self.slot_off[s as usize])
     }
 
     /// Slot `s`'s offset in the slab, for a decoded form that keeps it.
@@ -78,8 +105,9 @@ impl<'a> Slab<'a> {
     /// Where slab offset `off` (one a decoded form holds) is.
     #[inline(always)]
     pub(super) fn at(&self, off: usize) -> *mut f64 {
-        debug_assert!(off <= self.len, "offset {off} is not in the slab");
-        self.ptr.wrapping_add(off)
+        debug_assert!(self.holds(off, 0), "offset {off} is not in the slab");
+        let base = if off & KEPT == 0 { self.ptr } else { self.kept };
+        base.wrapping_add(off & !KEPT)
     }
 
     /// Slot `s`'s first element.
@@ -111,7 +139,7 @@ impl<'a> Slab<'a> {
     #[inline(always)]
     pub(super) unsafe fn slot_slice(&self, s: SlotId, n: usize) -> &'a [f64] {
         let p = self.slot(s);
-        debug_assert!(self.slot_off[s as usize] + n <= self.len);
+        debug_assert!(self.holds(self.slot_off[s as usize], n));
         // SAFETY: the caller's contract.
         unsafe { std::slice::from_raw_parts(p, n) }
     }

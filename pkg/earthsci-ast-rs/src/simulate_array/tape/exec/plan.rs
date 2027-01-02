@@ -107,7 +107,7 @@ pub(in crate::simulate_array::tape) struct CallPlan {
     /// for the slots the plan moved to storages it adds (see
     /// [`AddedStorages`]).
     pub(super) slot_off: Vec<usize>,
-    /// The slab length that layout needs.
+    /// The length of the lent slab that layout needs.
     pub(super) slab_len: usize,
 }
 
@@ -361,7 +361,7 @@ impl CallPlan {
         // program's); a moved slot's storage is numbered past the program's.
         let mut moved = vec![u32::MAX; prog.tables.slots.len()];
         let mut slot_off = prep.slot_off.clone();
-        let mut added = AddedStorages::new(prog.slab.total_elems);
+        let mut added = AddedStorages::new(prog.slab.recycled_elems);
         let store_of = |moved: &[u32], s: SlotId| -> Option<u32> {
             match moved[s as usize] {
                 u32::MAX => {
@@ -586,7 +586,7 @@ impl CallPlan {
             pc += calls;
         }
         flush(&mut seg, &mut steps, &mut tasks);
-        let (offsets, slab_len) = added.offsets(prog.slab.total_elems);
+        let (offsets, slab_len) = added.offsets(prog.slab.recycled_elems);
         for (off, &m) in slot_off.iter_mut().zip(&moved) {
             if m != u32::MAX {
                 *off = offsets[m as usize - n_store];
@@ -607,7 +607,7 @@ impl CallPlan {
     #[cfg(test)]
     pub(super) fn phases_and_added(&self, prog: &TapeProgram) -> (usize, usize) {
         let forks = self.steps.iter().filter(|s| matches!(s, Step::Fork { .. }));
-        (forks.count(), self.slab_len - prog.slab.total_elems)
+        (forks.count(), self.slab_len - prog.slab.recycled_elems)
     }
 
     /// Whether this plan is the one for `range` at width `ways`.
@@ -777,6 +777,7 @@ pub(super) fn run_plan(plan: &CallPlan, env: &Env, exec: &mut TapeExec, dy: &mut
         };
         let TapeExec {
             slab,
+            kept,
             slot_off,
             idx_tables,
             simd,
@@ -787,7 +788,7 @@ pub(super) fn run_plan(plan: &CallPlan, env: &Env, exec: &mut TapeExec, dy: &mut
         } = exec;
         let cx = Cx {
             env,
-            slab: Slab::new(slab, slot_off, &prog.tables.slots),
+            slab: Slab::new(slab, kept, slot_off, &prog.tables.slots),
             idx_tables,
             simd: *simd,
             dy_home: &env.prep.dy.home_quiet,

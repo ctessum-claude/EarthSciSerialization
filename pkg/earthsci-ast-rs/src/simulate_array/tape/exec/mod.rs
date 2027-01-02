@@ -225,8 +225,19 @@ pub(crate) fn simd_level() -> SimdLevel {
 pub(crate) struct TapeExec {
     /// Indexed like prog.forcings, refreshed with each map load.
     invalid_forcing: Vec<bool>,
-    /// Flat `f64` slab backing every storage bucket.
+    /// Flat `f64` slab backing the storage buckets that hold nothing
+    /// between calls: one of the thread's, lent for a call ([`lent`]). In a
+    /// function's context it backs every bucket, for each frame of a batch.
     slab: Vec<f64>,
+    /// The values the CONST and SEGMENT sections computed for later ones,
+    /// which the executor holds from call to call ([`KEPT`]); empty in a
+    /// function's context.
+    kept: Vec<f64>,
+    /// The elements a call needs of the slab it is lent.
+    lent_len: usize,
+    /// The program is run once, so a large slab made for it is not kept for
+    /// later programs ([`TapeCtx::run_once`]).
+    once: bool,
     /// Per-slot flat offset into the slab (`usize::MAX` for never-defined
     /// slots, which no reachable instruction references): the program's own
     /// layout ([`Prepared::slot_off`]), or the current call plan's once one
@@ -504,7 +515,7 @@ impl FuncFrames {
         let by_instr = frames_by_instr(prog);
         // How wide an execution of the body splits is its caller's choice,
         // made for each execution ([`interp::exec_calls`]).
-        let mut ctx = Box::new(TapeCtx::with_slab(Arc::clone(prog), Vec::new()));
+        let mut ctx = Box::new(TapeCtx::without_slab(Arc::clone(prog)));
         ctx.exec.scratch.funcs.in_lent = lent;
         FuncFrames {
             ctx,
@@ -698,9 +709,9 @@ pub(super) fn export_shape(prog: &TapeProgram, e: usize) -> Vec<usize> {
 }
 
 impl TapeExec {
-    /// An executor over `slab`, which holds the program's slab unless the
-    /// program is a function's, whose runs bring it ([`FuncFrames`]).
-    fn with_slab(prog: &TapeProgram, slab: Vec<f64>) -> Self {
+    /// An executor without a slab, which each call ([`run_tape_inputs`]) or
+    /// run of a function's frames ([`FuncFrames`]) brings.
+    fn without_slab(prog: &TapeProgram) -> Self {
         let obs: ArrMap = ArrMap::default();
         let parked = vec![true; prog.exports.len()];
         let idx_tables = fused::index_tables_for(prog);
@@ -734,7 +745,10 @@ impl TapeExec {
         }
         TapeExec {
             invalid_forcing: vec![false; prog.forcings.len()],
-            slab,
+            slab: Vec::new(),
+            kept: Vec::new(),
+            lent_len: 0,
+            once: false,
             slot_off: prog.prepared().slot_off.clone(),
             obs,
             parked,
@@ -789,9 +803,11 @@ impl TapeExec {
 /// Kept beside the [`TapeExec`] rather than inside it: a call borrows it
 /// shared (through [`Env`]) while the executor is borrowed mutably.
 pub(in crate::simulate_array) struct StateMirror {
-    /// The mirrored values, each mirrored variable's block at its `offset`.
-    /// Empty when no variable needs it.
+    /// The mirrored values, each mirrored variable's block at its `offset`:
+    /// one of the thread's slabs, lent for a call ([`lent`]).
     state_rm: Vec<f64>,
+    /// The elements the mirrored blocks take.
+    len: usize,
     /// Per state variable: where its block starts in `state_rm`, or
     /// [`NOT_MIRRORED`] when reads go to the caller's state in place (a
     /// column-major program, whose boxes ARE the state's layout; a variable
@@ -826,7 +842,8 @@ impl StateMirror {
             mirror_vars.push(i as u32);
         }
         StateMirror {
-            state_rm: vec![0.0f64; len],
+            state_rm: Vec::new(),
+            len,
             offset,
             mirror_vars,
         }
@@ -865,19 +882,19 @@ pub(in crate::simulate_array) struct TapeCtx {
 const KEPT_SEGMENTS: usize = 2;
 
 /// The SEGMENT values of the other forcing epochs a context primed under its
-/// current parameters (see [`TapeCtx::keep_segments`]). The context's slab
-/// holds the epoch it last primed; each kept entry holds what the slab's
+/// current parameters (see [`TapeCtx::keep_segments`]). The executor's kept
+/// values are of the epoch it last primed; each kept entry holds what their
 /// SEGMENT ranges held when the context last left another epoch. A call on a
 /// kept epoch exchanges those ranges with the entry (which then holds the
-/// epoch the slab held), so returning to an epoch allocates nothing. The
+/// epoch the kept values held), so returning to an epoch allocates nothing. The
 /// SEGMENT section is a function of the parameters and the forcing alone, so
 /// the exchanged-in values are, bit for bit, what running the section again
 /// would write.
 struct SegmentStore {
-    /// The slab ranges, in the program's own layout, of the SEGMENT section's
-    /// dedicated storages: the values a later section reads that depend on
-    /// the forcing. The rest of the slab is the CONST section's (the same
-    /// for every epoch under one parameter vector) or a section's scratch.
+    /// Where the SEGMENT section's dedicated storages are among the kept
+    /// values: the values a later section reads that depend on the forcing.
+    /// The other kept values are the CONST section's (the same for every
+    /// epoch under one parameter vector).
     ranges: Vec<std::ops::Range<usize>>,
     /// The parameter epoch every kept entry was primed under.
     param_epoch: u64,
@@ -901,7 +918,7 @@ impl SegmentStore {
             .storages
             .iter()
             .filter(|s| Self::stores(s))
-            .map(|s| s.offset..s.offset + s.elems)
+            .filter_map(|s| prog.slab.kept_range(s))
             .collect();
         spans.sort_by_key(|r| r.start);
         let mut ranges: Vec<std::ops::Range<usize>> = Vec::with_capacity(spans.len());
@@ -936,9 +953,9 @@ impl SegmentStore {
         }
     }
 
-    /// Make `slab` the one primed for `forcing_epoch` if an entry is kept
+    /// Make the kept values those primed for `forcing_epoch` if an entry is kept
     /// for it under `param_epoch`, keeping the values it replaces under
-    /// `primed`, the epoch the slab held; `false` (and nothing moved)
+    /// `primed`, the epoch they were of; `false` (and nothing moved)
     /// otherwise.
     fn swap_in(
         &mut self,
@@ -958,14 +975,14 @@ impl SegmentStore {
         let mut at = 0;
         for r in &self.ranges {
             let n = r.len();
-            exec.slab[r.clone()].swap_with_slice(&mut vals[at..at + n]);
+            exec.kept[r.clone()].swap_with_slice(&mut vals[at..at + n]);
             at += n;
         }
         self.kept.push((primed, vals, invalid));
         true
     }
 
-    /// Keep `slab`'s SEGMENT values, primed for `primed` under
+    /// Keep the executor's SEGMENT values, primed for `primed` under
     /// `param_epoch`, before the SEGMENT section runs again over them for
     /// another epoch, dropping the least recently used entry when full.
     fn keep(&mut self, param_epoch: u64, primed: u64, exec: &TapeExec) {
@@ -987,7 +1004,7 @@ impl SegmentStore {
         invalid.clone_from(&exec.invalid_forcing);
         vals.clear();
         for r in &self.ranges {
-            vals.extend_from_slice(&exec.slab[r.clone()]);
+            vals.extend_from_slice(&exec.kept[r.clone()]);
         }
         self.kept.push((primed, vals, invalid));
     }
@@ -1001,13 +1018,24 @@ impl TapeCtx {
         self.exec.scratch.funcs.recurs
     }
 
+    /// A context that holds the program's kept values; each call is lent the
+    /// rest of its slab ([`lent`]).
     pub(in crate::simulate_array) fn new(prog: Arc<TapeProgram>) -> Self {
-        let slab = vec![0.0f64; prog.slab.total_elems];
-        Self::with_slab(prog, slab)
+        let mut ctx = Self::without_slab(prog);
+        let slab = &ctx.prog.slab;
+        ctx.exec.kept = vec![0.0; slab.kept_elems()];
+        ctx.exec.lent_len = slab.recycled_elems;
+        ctx
     }
 
-    fn with_slab(prog: Arc<TapeProgram>, slab: Vec<f64>) -> Self {
-        let exec = TapeExec::with_slab(&prog, slab);
+    /// The context's program runs once: a large slab made for its call is
+    /// freed after it, not kept for other programs.
+    pub(super) fn run_once(&mut self) {
+        self.exec.once = true;
+    }
+
+    fn without_slab(prog: Arc<TapeProgram>) -> Self {
+        let exec = TapeExec::without_slab(&prog);
         let mirror = StateMirror::new(&prog);
         TapeCtx {
             prog,
@@ -1025,7 +1053,7 @@ impl TapeCtx {
     /// epochs this context primes under its current parameters, so a call
     /// that returns to one exchanges its values back in instead of running
     /// the SEGMENT section again: for a context shared by calls that
-    /// alternate between forcing sets. Each entry holds the slab's SEGMENT
+    /// alternate between forcing sets. Each entry holds the SEGMENT
     /// ranges only; the least recently used is dropped past the bound, and
     /// [`Self::retain_segments`] drops entries sooner. Not used while
     /// exports are active ([`Self::set_exports_active`]) or a call plan has
@@ -1045,7 +1073,7 @@ impl TapeCtx {
     }
 
     /// Whether this context holds SEGMENT values primed for `forcing_epoch`
-    /// under its current parameters: in its slab, or kept.
+    /// under its current parameters: as its own, or kept aside.
     pub(crate) fn holds_segment(&self, forcing_epoch: u64) -> bool {
         self.exec.primed_forcing_epoch == forcing_epoch
             || self
@@ -1054,7 +1082,7 @@ impl TapeCtx {
                 .is_some_and(|s| s.kept.iter().any(|e| e.0 == forcing_epoch))
     }
 
-    /// The forcing epochs this context holds primed: its slab's, then every
+    /// The forcing epochs this context holds primed: its own, then every
     /// kept entry's (least recently used first).
     #[cfg(test)]
     pub(crate) fn primed_segments(&self) -> Vec<u64> {
@@ -1314,6 +1342,7 @@ fn run_continuous(env: &Env, range: std::ops::Range<usize>, exec: &mut TapeExec,
                 // Every later call, planned or not, runs in the plan's
                 // layout: the slots it moved hold no value across calls.
                 if let Some(p) = &exec.plan {
+                    exec.lent_len = exec.lent_len.max(p.slab_len);
                     if exec.slab.len() < p.slab_len {
                         exec.slab.resize(p.slab_len, 0.0);
                     }
@@ -1418,7 +1447,12 @@ enum PrimedRefresh<'a> {
 /// priming, replaying, or restoring the kept values they read.
 fn refill_primed(prog: &TapeProgram, exec: &mut TapeExec, refresh: PrimedRefresh<'_>) {
     exec.scratch.fscratch.sections_ran();
-    let slab = resolve::Slab::new(&mut exec.slab, &exec.slot_off, &prog.tables.slots);
+    let slab = resolve::Slab::new(
+        &mut exec.slab,
+        &mut exec.kept,
+        &exec.slot_off,
+        &prog.tables.slots,
+    );
     if let PrimedRefresh::Replay(targets) = refresh {
         for &target in targets {
             // SAFETY: targets come from this program's tables, the kept
@@ -1652,6 +1686,10 @@ pub(in crate::simulate_array) fn run_tape_inputs(
     }
     // Refill the row-major state mirror: one strided pass per mirrored
     // variable block (column-major flat -> row-major at the same offset).
+    let mut mirror_pooled = false;
+    if mirror.state_rm.len() < mirror.len {
+        (mirror.state_rm, mirror_pooled) = lent::take(mirror.len);
+    }
     let ways = call_ways(exec);
     for &i in &mirror.mirror_vars {
         let sv = &prog.state_vars[i as usize];
@@ -1680,6 +1718,13 @@ pub(in crate::simulate_array) fn run_tape_inputs(
         declared,
         arrays: &[],
     };
+
+    // The slab, of any values: the sections write before they read what the
+    // executor does not keep. A call that panicked left its own here.
+    let mut pooled = false;
+    if exec.slab.len() < exec.lent_len {
+        (exec.slab, pooled) = lent::take(exec.lent_len);
+    }
 
     // Section invalidation: two integer compares per steady-state call.
     // CONST depends on the parameter epoch alone; SEGMENT additionally on the
@@ -1755,6 +1800,11 @@ pub(in crate::simulate_array) fn run_tape_inputs(
         prime_end + prog.n_rhs as usize
     };
     run_continuous(&env, prime_end..end, exec, dy);
+    lent::give(std::mem::take(&mut exec.slab), pooled || !exec.once);
+    lent::give(
+        std::mem::take(&mut mirror.state_rm),
+        mirror_pooled || !exec.once,
+    );
 }
 
 #[cfg(test)]

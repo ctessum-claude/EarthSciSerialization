@@ -741,6 +741,39 @@ fn no_step_after_the_first_allocates() {
     }
 }
 
+/// As [`no_step_after_the_first_allocates`], for programs of several sizes
+/// run in turn on one thread, which lend each other their working arrays.
+#[test]
+fn programs_in_turn_allocate_nothing_after_the_first_step() {
+    let mut runs: Vec<_> = [16, 2000, 64, 500]
+        .into_iter()
+        .map(|n| {
+            let prog = program(&called_while_priming(n), Compiler::Native);
+            let u: Vec<f64> = (0..prog.n_states()).map(|i| 1.0 + i as f64 / 7.0).collect();
+            let p = prog.parameter_vector(&HashMap::new()).expect("defaults");
+            let fs = prog.default_forcing();
+            let want = eval(&prog, &u, &p, 0.5, &fs);
+            let ws = prog.new_workspace();
+            (vec![0.0; u.len()], prog, u, p, fs, want, ws)
+        })
+        .collect();
+    for step in 0..3 {
+        let before = allocs();
+        for (du, prog, u, p, fs, want, ws) in &mut runs {
+            for _ in 0..2 {
+                prog.eval_into(u, &[], p, 0.5, fs, du, ws).expect("eval");
+                assert!(
+                    du.iter()
+                        .zip(&*want)
+                        .all(|(a, b)| a.to_bits() == b.to_bits())
+                );
+            }
+        }
+        let n = allocs() - before;
+        assert!(step == 0 || n == 0, "step {step} made {n} allocations");
+    }
+}
+
 /// As [`no_step_after_the_first_allocates`], for a program whose changed
 /// inputs vary more than the last few choices of what to run again can hold:
 /// every set of five parameters changes in turn.

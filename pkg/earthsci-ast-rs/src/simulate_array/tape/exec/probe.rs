@@ -72,6 +72,7 @@ pub(super) fn run_probed(
         let desc = &prog.tables.slots[*out as usize];
         let slab = Slab::new(
             &mut exec.slab[exec.frame_off..],
+            &mut exec.kept,
             &exec.slot_off,
             &prog.tables.slots,
         );

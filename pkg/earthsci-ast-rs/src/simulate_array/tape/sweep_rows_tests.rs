@@ -939,7 +939,8 @@ fn priming_again_borrows_the_same_slabs() {
         free.sort_unstable();
         lens.push(free);
     }
-    assert!(!lens[0].is_empty() && lens[0].len() <= 2, "{lens:?}");
+    // The program's own, and its calls' two.
+    assert!((2..=3).contains(&lens[0].len()), "{lens:?}");
     assert!(lens.iter().all(|l| *l == lens[0]), "{lens:?}");
     lent::clear();
 }
