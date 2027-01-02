@@ -252,8 +252,17 @@ impl ForcingSignature {
         &self.slots
     }
 
-    pub(super) fn with_buffers(&self, bufs: Vec<Arc<[f64]>>) -> Result<ForcingSet, RhsError> {
-        ForcingSet::for_slots(Arc::clone(&self.slots), Arc::clone(&self.precisions), bufs)
+    pub(super) fn with_buffers(&self, mut bufs: Vec<Arc<[f64]>>) -> Result<ForcingSet, RhsError> {
+        if bufs.len() != self.slots.len() {
+            return Err(shape("forcing", self.slots.len(), bufs.len()));
+        }
+        for ((slot, buf), &precision) in
+            self.slots.iter().zip(&mut bufs).zip(self.precisions.iter())
+        {
+            check_len(slot, buf)?;
+            round_buffer(buf, precision);
+        }
+        Ok(ForcingSet::made(self.clone(), bufs.into()))
     }
 
     /// Add the lane axis to the selected slots without allocating their values.
@@ -284,22 +293,15 @@ impl ForcingSet {
         &self.signature
     }
 
-    /// A set over `slots`, its buffers checked against them.
-    pub(super) fn for_slots(
+    /// `forcing_slots` builds each default at its slot's length and precision.
+    pub(super) fn for_defaults(
         slots: Arc<[ForcingSlot]>,
         precisions: Arc<[Precision]>,
-        mut bufs: Vec<Arc<[f64]>>,
-    ) -> Result<ForcingSet, RhsError> {
-        if bufs.len() != slots.len() {
-            return Err(shape("forcing", slots.len(), bufs.len()));
-        }
-        for ((slot, buf), precision) in slots.iter().zip(&mut bufs).zip(precisions.iter().copied())
-        {
-            check_len(slot, buf)?;
-            round_buffer(buf, precision);
-        }
-        let signature = ForcingSignature { slots, precisions };
-        Ok(ForcingSet::made(signature, bufs.into()))
+        bufs: Vec<Arc<[f64]>>,
+    ) -> ForcingSet {
+        assert_eq!(slots.len(), bufs.len());
+        assert!(slots.iter().zip(&bufs).all(|(s, b)| s.len() == b.len()));
+        ForcingSet::made(ForcingSignature { slots, precisions }, bufs.into())
     }
 
     /// A new set, with a new epoch, sharing every buffer but `slot`'s.
@@ -441,7 +443,14 @@ impl ForcingSet {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static ROUND_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn round_buffer(buf: &mut Arc<[f64]>, precision: Precision) {
+    #[cfg(test)]
+    ROUND_CALLS.set(ROUND_CALLS.get() + 1);
     let rounded = |v: &f64| precision.round(*v).to_bits() == v.to_bits();
     // A shared buffer is copied only where a value changes.
     if precision.is_f32() && !buf.iter().all(rounded) {
@@ -503,28 +512,58 @@ pub(super) fn column_major(a: &ArrayD<f64>) -> Arc<[f64]> {
 /// and the number's bits. Many slots of many programs have such a default, and
 /// the programs are built by separate calls with no common owner, so the table
 /// is the process's. It owns no buffer, but a weak reference keeps the memory
-/// of one whose last set is gone: such entries are removed when
-/// [`repeated_buffer`] adds one.
-static REPEATED: Mutex<BTreeMap<(usize, u64), Weak<[f64]>>> = Mutex::new(BTreeMap::new());
+/// of one whose last set is gone until a later sweep.
+#[derive(Default)]
+struct RepeatedBuffers {
+    entries: BTreeMap<(usize, u64), Weak<[f64]>>,
+    next_sweep: usize,
+    #[cfg(test)]
+    checks: usize,
+}
+
+impl RepeatedBuffers {
+    fn get(&mut self, len: usize, value: f64) -> Arc<[f64]> {
+        let key = (len, value.to_bits());
+        if let Some(buf) = self.entries.get(&key).and_then(Weak::upgrade) {
+            return buf;
+        }
+        // Allow one new entry per survivor before scanning the table again.
+        if self.entries.len() >= self.next_sweep {
+            self.entries.retain(|_, buf| {
+                #[cfg(test)]
+                {
+                    self.checks += 1;
+                }
+                buf.strong_count() > 0
+            });
+            self.next_sweep = 2 * self.entries.len().max(1);
+        }
+        let buf: Arc<[f64]> = std::iter::repeat_n(value, len).collect();
+        self.entries.insert(key, Arc::downgrade(&buf));
+        buf
+    }
+}
+
+#[test]
+fn repeated_buffer_sweeps_are_amortized() {
+    let mut cache = RepeatedBuffers::default();
+    let live: Vec<_> = (0..128).map(|i| cache.get(1, f64::from(i))).collect();
+    assert!(cache.checks < 2 * live.len());
+    drop(live);
+    cache.get(1, -1.0);
+    assert_eq!(cache.entries.len(), 1);
+}
 
 /// The buffer of `len` times `value` at `precision`, one for all that ask for
 /// the same while any of them holds it. No set writes into a buffer it shares
 /// ([`round_buffer`] copies one first), so none can change another's default.
 pub(super) fn repeated_buffer(len: usize, value: f64, precision: Precision) -> Arc<[f64]> {
-    let value = if precision.is_f32() {
-        precision.round(value)
-    } else {
-        value
-    };
-    let mut table = REPEATED.lock().unwrap_or_else(|e| e.into_inner());
-    let key = (len, value.to_bits());
-    if let Some(buf) = table.get(&key).and_then(Weak::upgrade) {
-        return buf;
-    }
-    table.retain(|_, buf| buf.strong_count() > 0);
-    let buf: Arc<[f64]> = std::iter::repeat_n(value, len).collect();
-    table.insert(key, Arc::downgrade(&buf));
-    buf
+    static REPEATED: std::sync::LazyLock<Mutex<RepeatedBuffers>> =
+        std::sync::LazyLock::new(Default::default);
+    REPEATED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(len, precision.round(value))
 }
 
 /// The default buffer of a slot from its dense values: [`repeated_buffer`]'s
@@ -534,7 +573,12 @@ pub(super) fn default_buffer(a: &ArrayD<f64>, precision: Precision) -> Arc<[f64]
         Some(x) if a.iter().all(|v| v.to_bits() == x.to_bits()) => {
             repeated_buffer(a.len(), *x, precision)
         }
-        _ => column_major(a),
+        _ => a
+            .view()
+            .reversed_axes()
+            .iter()
+            .map(|&v| precision.round(v))
+            .collect(),
     }
 }
 

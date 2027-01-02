@@ -1115,8 +1115,7 @@ impl RhsProgram {
                     .iter()
                     .map(|slot| model.precision.variable(&slot.name))
                     .collect();
-                ForcingSet::for_slots(s.into(), precisions, d)
-                    .expect("each default holds its slot's shape")
+                ForcingSet::for_defaults(s.into(), precisions, d)
             }
             ForcingSource::Parent(p) => p.default_set.clone(),
         };
@@ -1871,8 +1870,7 @@ impl RhsProgram {
                 params: Vec::new(),
                 param_rule: ParamRule::default(),
                 slots: Arc::from(Vec::new()),
-                default_set: ForcingSet::for_slots(Arc::from([]), Arc::from([]), Vec::new())
-                    .expect("an empty set"),
+                default_set: ForcingSet::for_defaults(Arc::from([]), Arc::from([]), Vec::new()),
                 scatter: Vec::new(),
                 identity: true,
                 declared: Arc::new(c.declared_names.clone()),
@@ -2667,6 +2665,16 @@ mod tests {
         // The program keeps the number, not its field.
         let kept = one.inner.model.forcing_defaults["M.a"].as_ref().unwrap();
         assert_eq!(kept.values, DefaultValues::Repeated(0.1));
+    }
+
+    #[test]
+    fn float32_defaults_need_no_buffer_rounding() {
+        forcing::ROUND_CALLS.set(0);
+        let single = defaults_program(0.3, "Float32");
+        assert_eq!(forcing::ROUND_CALLS.get(), 0);
+        let double = defaults_program(0.3, "Float64");
+        let supplied = ForcingSet::new(&single, double.default_forcing().bufs().to_vec()).unwrap();
+        assert_eq!(supplied.bufs(), single.default_forcing().bufs());
     }
 
     #[test]
