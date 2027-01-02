@@ -205,7 +205,8 @@
     {
       "id": "spec.9.6.4.registry-emit-order",
       "section": "9.6.4",
-      "quote": "then materialized entries in lexicographic (UTF-8 byte) name order; all five bindings MUST emit this exact order",
+      "lean": ["Esm.Rewrite.Registry.withSubsystems"],
+      "replaced_quote": "then materialized entries in lexicographic (UTF-8 byte) name order; all five bindings MUST emit this exact order",
       "class": "semantic",
       "phase": 4,
       "area": "round_trip",

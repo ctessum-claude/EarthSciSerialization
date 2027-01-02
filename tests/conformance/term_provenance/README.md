@@ -26,7 +26,7 @@ where the `rhs` is the expression AST itself in canonical JSON (CONFORMANCE_SPEC
 compared as a JSON value with each number in its canonical kind (§5.5.3.1: an integral
 value that fits Int64 is an integer, anything else a binary64).
 A binding compares the list exactly and in order, for every case of the corpus, not
-just these. The Python oracle generates it (`scripts/generate-flatten-corpus.py`).
+just these. Lean is its reference (`scripts/generate-flatten-corpus.py`).
 
 Two checks need more than the corpus, and live in each binding's own suite:
 

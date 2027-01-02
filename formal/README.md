@@ -35,6 +35,8 @@ written from a binding's source. It serves three purposes:
 | `Esm/Flatten/Namespacing.lean` | Flattening's namespacing step: the flat name list is the document's dotted variable paths, the flat system read back is the hierarchical one (each reference and join name resolved in its owner's scope, first segment deciding, under any loop symbols, for any left-hand side and declared shape), and the flat balance counts are the components' sums; the flatten adapter uses its component list, name list and name resolution |
 | `Esm/Flatten/Regions.lean` | The region cover of an arrayed unknown (§4.9.4): the check accepts exactly when every element is written once, and a refusal names a real gap, overlap or outside element |
 | `Esm/Flatten/Lift.lean` | The one-grid check of the pointwise lift (§10.5): refused exactly when two candidates name different index sets |
+| `Esm/Flattening/` | The flattening algorithm itself (esm-libraries-spec §4.7.5), in the order of `System.lean`: components read and lifted over the index sets of their mounts (`LiftOver.lean`, `PerCell.lean`), operator models repeated for each state (`Placeholder.lean`), coupling entries, and the collected system (`Collect.lean`) |
+| `Esm/Document/Save.lean`, `Esm/Rewrite/Registry.lean` | Saving a loaded document: the version it declares (§4.7), and one block of definitions for a component and its subsystems (§9.6.4 rules 5 and 7) |
 | `Esm/Coupling/Couple.lean` | `couple` connectors (§10.3): an additive or multiplicative connector adds to or scales the last `D(to)` and is refused exactly when there is none; a replacement sets the algebraic definition and is refused when `to` has a tendency or is no declared unknown |
 | `Esm/Coupling/Compose.lean` | `operator_compose` matching and merging (§4.7.1, §10.2): the inverted translate map, the direct / translated / bare-name match, the merge (which reads `translate` only through the match plan) and the `require_match` report; `_var` values and bare endpoints change no merge |
 | `Esm/Coupling/Import.lean` | Coupling libraries and `coupling_import` (§10.9, §10.10): what the purity and bind checks accept, stated over what they read of a document; the bind path walk in a valid document; role substitution of one reference |
@@ -158,6 +160,9 @@ and the formal workflow fails when a committed one differs.
 | `interp_templates`, `datetime_templates`, `static_array_semantics`, `recurrence`, `assertion_nonfinite` | every golden, and the faults of the fault fixtures | `scripts/run-inline-tests-conformance.py --manifest <manifest> --write-golden --bindings lean --compiler interpreter` |
 | `faq_stepped_ranges`, `array_expression_forms`, `broadcast_alignment`, `native_model_shapes`, `declared_shape_cover`, `template_array_args`, `bool_and_or_reductions`, `faq_pointwise_filter`, `scalar_operator_semantics`, `relational_templates`, `geometry_templates` | the goldens of the fixtures that name `lean` | the same |
 | `pde_inline_dead_observed`, `pde_inline_observed_rank2`, `pde_inline_observed_param_rank2`, `static_evaluation_assertions` | the goldens that name `lean` | `scripts/run-lean-inline-tests.py --manifest <manifest> --write-golden` |
+| `flatten` | every case but the four that `cases.json` lists under `other_references`, with the reason in the script | `scripts/generate-flatten-corpus.py` |
+| `placeholder_instances`, `placeholder_axes` | the instances, axes and refusals written in the manifest | by hand: `scripts/run-lean-flatten-conformance.py --tier <tier>` names each difference |
+| `round_trip` | the saved documents and `saved_esm` | by hand: `scripts/run-lean-save-conformance.py` names each difference |
 | `const_array_gather_bounds`, `join_keys` | the values and refusals written in the manifest | by hand: `scripts/run-lean-inline-tests.py --manifest <manifest> --check-reference` names each difference |
 
 `formal-audit.py fixtures` takes the conformance tiers from the manifests, so
@@ -509,8 +514,8 @@ loaded one (esm-spec §9.6.4 rule 5): mounts resolved in place, operator calls a
 the definitions they need kept in one `operators` block for each component
 (`Esm/Rewrite/Registry.lean`), enum symbols lowered, and the declared version raised
 to what the document then holds (`Esm/Document/Save.lean`). Every other field is as
-the author wrote it. A library of operators keeps its metaparameters open. The command refuses with
-`unsupported_construct`:
+the author wrote it. A library of operators keeps its metaparameters open.
+The command refuses with `unsupported_construct`:
 
 - a component that `lift_over` mounts;
 - a subsystem that rewrites a definition of the component around it differently,

@@ -863,8 +863,9 @@
     {
       "id": "spec.4.7.lift-over-distinct-new-axes",
       "section": "4.7",
-      "quote": "`lift_over` MUST be a non-empty array of distinct index-set names, none of which the mounted component itself runs over; otherwise `lift_over_invalid`.",
-      "class": "later",
+      "lean": ["Esm.Flattening.LiftOver.readAxes"],
+      "replaced_quote": "`lift_over` MUST be a non-empty array of distinct index-set names, none of which the mounted component itself runs over; otherwise `lift_over_invalid`.",
+      "class": "semantic",
       "phase": 5,
       "area": "flatten",
       "note": "The mount edge names one or more distinct host axes disjoint from the mounted component's post-rename axes."
@@ -960,11 +961,12 @@
     {
       "id": "spec.4.7.save-version-floors",
       "section": "4.7",
-      "quote": "When an implementation saves a document that contains a construct in this table and declares an `esm` below that construct's floor, it MUST write `esm` as the floor:",
+      "lean": ["Esm.Document.Save.floors", "Esm.Document.Save.version", "Esm.Document.Save.raiseVersion", "Esm.Document.Save.version_ge_declared", "Esm.Document.Save.version_ge_floor"],
+      "replaced_quote": "When an implementation saves a document that contains a construct in this table and declares an `esm` below that construct's floor, it MUST write `esm` as the floor:",
       "class": "semantic",
       "phase": 5,
       "area": "round_trip",
-      "note": "The saved esm is the larger of the declared version and the floor of every construct the saved document contains (faq 1.1.0, a unit-bearing expression node 1.2.0, a variable bound 2.1.0); it is never lowered, and loading need not raise it."
+      "note": "The saved esm is the larger of the declared version and the floor of every construct the saved document contains; it is never lowered, and loading need not raise it."
     },
     {
       "id": "spec.4.7.mounted-data-sources-identical",

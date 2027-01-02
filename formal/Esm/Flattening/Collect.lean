@@ -1,4 +1,5 @@
 import Esm.Flattening.Checks
+import Esm.Flattening.Placeholder
 import Esm.Flattening.LiftEquations
 
 /-! The flattened system written out (esm-libraries-spec §4.7.5 step 4). -/
@@ -53,6 +54,8 @@ structure Sorted where
   /-- Every other equation that mentions `ic`. -/
   initialization : List Equation
 
+/-- Tell the equations apart. One that mentions `ic` is an explicit initial condition or
+belongs to the initialization system. -/
 def sortEquations (equations : List Equation) : Sorted where
   equations := equations.filter (!·.mentionsIc)
   initial := (equations.filter (·.mentionsIc)).filterMap explicitInitial
@@ -67,6 +70,7 @@ structure Defined where
   /-- The unknowns under a time derivative. -/
   differentiated : Std.HashSet String
 
+/-- Read the left-hand sides of the equations. -/
 def Defined.of (equations : List Equation) : Defined where
   sides := equations.foldl (init := {}) fun sides equation =>
     match definitionTarget equation with
@@ -172,12 +176,7 @@ def encode (document : Json) (roots reactionOwners : List String) (flat : Flat) 
   let (lift, lifted) ← liftPointwise shapes indexSets flat
     (states.filter fun var => (var.shape?.getD []).isEmpty && !arrayed.contains var.name) equations
   let grids := Std.HashMap.ofList lift.grids
-  -- esm-spec §6.4 "Axes of `_var`" point 4, for a state the lift put on a grid.
-  for (operator, authored, axes) in flat.scalarStates do
-    let state := (flat.merged.lookup authored).getD authored
-    if let some grid := grids[state]? then
-      if let some axis := axes.find? (!grid.axes.contains ·) then
-        throw ⟨"placeholder_axis_missing", s!"{operator} onto {state} on {grid.axes}: {axis}"⟩
+  Placeholder.checkLiftedStates flat fun state => grids[state]?.map (·.axes)
   let targets := equations.map fun equation => scalarTarget equation.lhs "D"
   let shapes := { shapes with
     applications := true

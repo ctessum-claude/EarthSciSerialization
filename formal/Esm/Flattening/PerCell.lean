@@ -100,14 +100,42 @@ private def readsArray (frame : Frame) (tree : Json) : Bool :=
     | .scalar => false
     | _ => true
 
-/-- esm-spec §4.3.2: a region value that is an array of the given rank covers the
-region's axes in order, or its axes of more than one element. -/
-private def placed (region : Json) (rank : Nat) : Bool :=
+/-- The number of axes of a region, and of those on which it has more than one element. -/
+def regionAxes (region : Json) : Nat × Nat :=
   let bounds := match region with | .arr bounds => bounds | _ => []
   let wide := bounds.filter fun bound => match bound with
     | .arr [start, stop] => !Esm.Rewrite.sameValue start stop
     | _ => true
-  rank == bounds.length || rank == wide.length
+  (bounds.length, wide.length)
+
+/-- esm-spec §4.3.2: a region value that is an array of the given rank covers the
+region's axes in order, or its axes of more than one element. -/
+def placed (region : Json) (rank : Nat) : Bool :=
+  rank == (regionAxes region).1 || rank == (regionAxes region).2
+
+/-- The number of axes of a region value, or none when it cannot be told. -/
+def regionValueRank (frame : Frame) (bound : List String) (item : Json) : Option Nat :=
+  match opName item with
+  | some "faq" => some (outputRank item)
+  | some "makearray" => some (regionRank item)
+  | some "const" => (get item "value").map fun constant => (Cells.literalExtents constant).length
+  | _ => (frame.axes bound item).map List.length
+
+/-- Whether a region value without axes stands for more than one element. A number does not
+need to be read at the cell, and a region with no element has no value. -/
+def spreadsScalar (frame : Frame) (region item : Json) : Bool :=
+  let bounds := match region with | .arr bounds => bounds | _ => []
+  let isEmpty := bounds.any fun bound => match bound with
+    | .arr [.num (.int start), .num (.int stop)] => stop < start
+    | _ => false
+  let isNumber := match item with | .num _ => true | _ => false
+  regionValueRank frame [] item == some 0 && (regionAxes region).2 != 0 && !isEmpty && !isNumber
+
+/-- The regions of a `makearray` with their values. -/
+def regionValues (tree : Json) : List (Json × Json) :=
+  match get tree "regions", get tree "values" with
+  | some (.arr regions), some (.arr values) => regions.zip values
+  | _, _ => []
 
 mutual
 
@@ -195,17 +223,8 @@ partial def atCell (frame : Frame) (depth : Nat) (bound : List String) (tree : J
   match opName tree with
   | some "const" => return tree
   | some "makearray" =>
-    let regions := match get tree "regions" with | some (.arr regions) => regions | _ => []
-    let .arr values := (get tree "values").getD (.arr []) | throw (invalid "makearray requires values")
-    let values ← (regions.zip values).mapM fun (region, item) => do
-      let rank := match opName item with
-        | some "faq" => some (outputRank item)
-        | some "makearray" => some (regionRank item)
-        | some "const" => match get item "value" with
-          | some constant => some (Cells.literalExtents constant).length
-          | none => none
-        | _ => (frame.axes bound item).map List.length
-      match rank with
+    let values ← (regionValues tree).mapM fun (region, item) => do
+      match regionValueRank frame bound item with
       | some 0 => value frame frame.cell depth bound item
       | some rank =>
         unless placed region rank do
@@ -250,8 +269,14 @@ private def order (frame : Frame) (stored own : List String) (loops : List Strin
 private def cellRanges (frame : Frame) : Entries :=
   frame.cell.filterMap fun (axis, loop) => (string? loop).map (·, .obj [("from", .str axis)])
 
-/-- `rhs`, the whole value of an array on the given axes, over the added axes too. -/
+/-- `rhs`, the whole value of an array on the given axes, over the added axes too. When it
+is a `makearray`, a region value without axes is accepted only for a region of one
+element (`spreadsScalar`). -/
 def whole (frame : Frame) (stored own : List String) (rhs : Json) : Except Failure Json := do
+  if opName rhs == some "makearray" then
+    for (region, item) in regionValues rhs do
+      if spreadsScalar frame region item then
+        throw (refused "a scalar region value over a region of more than one element")
   let depth := frame.cell.length
   let symbols := if (outputs rhs).length == own.length then outputs rhs
     else (List.range own.length).map fun i => frame.symbol (depth + i)

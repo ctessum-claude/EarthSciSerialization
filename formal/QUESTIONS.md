@@ -1375,3 +1375,13 @@ with a pending question among its own clauses.
 - What the bindings do: not compared. The shared corpus records none.
 - Readings: (a) a field `guesses`, unknown to expression, in declaration order; (b) guesses are not part of the flattened system, and step 2 need not name them.
 - Model: (a), printed only when the document has one.
+
+## Q-202 esm-spec.md §9.6.4 rule 7: are two definitions equal when only one is marked `reference_only`?
+- Clauses: `spec.9.6.4.registry-emit-order`
+- Phase: 5
+- Found by: writing the registry join as a definition the spec can name
+- Problem: rule 7 writes deep-equal definitions of one name once. A component and its subsystem can hold the same definition, one with `"reference_only": true` and one without, and the two are then not deep-equal as written.
+- What the bindings do: not compared.
+- Readings: (a) the mark says who may call a definition, not what it is, so it is left out of the comparison and the entry without it is kept when the component has one; (b) the two collide and each is renamed.
+- Model: (a), `Esm.Rewrite.Registry.comparable`. Under (b) a saved document, saved again, could rename a definition.
+- Recommendation: (a).

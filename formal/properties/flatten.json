@@ -199,6 +199,16 @@
       "lean_statement": "∀ {candidates : List Esm.Flatten.Lift.Candidate} {a b : Esm.Flatten.Lift.Candidate}, Esm.Flatten.Lift.conflict candidates = some (a, b) → a ∈ candidates ∧ b ∈ candidates ∧ ¬ ∀ axis, axis ∈ a.axes ↔ axis ∈ b.axes",
       "status": "proven",
       "theorem": "Esm.Flatten.Lift.conflict_witness"
+    },
+    {
+      "id": "P-saved-version-largest",
+      "clauses": [
+        "spec.4.7.save-version-floors"
+      ],
+      "statement": "For any declared version and any list of constructs, each with its floor and whether the document holds it, the saved version is at least the declared one and at least the floor of every construct held, and it is the declared version or one of those floors.",
+      "lean_statement": "∀ (declared : Nat × Nat) (constructs : List ((Nat × Nat) × Bool)), Esm.Document.Save.AtLeast (Esm.Document.Save.version declared constructs) declared ∧ (∀ floor, (floor, true) ∈ constructs → Esm.Document.Save.AtLeast (Esm.Document.Save.version declared constructs) floor) ∧ (Esm.Document.Save.version declared constructs = declared ∨ (Esm.Document.Save.version declared constructs, true) ∈ constructs)",
+      "status": "proven",
+      "theorem": "Esm.Document.Save.version_largest"
     }
   ],
   "superseded_properties": [

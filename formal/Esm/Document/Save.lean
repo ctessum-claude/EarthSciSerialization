@@ -94,6 +94,30 @@ theorem version_ge_floor (declared : Nat × Nat) (constructs : List ((Nat × Nat
     · exact (version_ge_declared _ rest).trans (later_ge_right _ _)
     · exact ih _ member
 
+/-- The declared version is the larger of the document's own and the floors that apply: it
+is at least each of them, and it is one of them. -/
+theorem version_largest (declared : Nat × Nat) (constructs : List ((Nat × Nat) × Bool)) :
+    AtLeast (version declared constructs) declared ∧
+      (∀ floor, (floor, true) ∈ constructs → AtLeast (version declared constructs) floor) ∧
+      (version declared constructs = declared ∨ (version declared constructs, true) ∈ constructs) := by
+  refine ⟨version_ge_declared _ _, fun floor => version_ge_floor _ _ floor, ?_⟩
+  unfold version
+  induction constructs generalizing declared with
+  | nil => exact .inl rfl
+  | cons head rest ih =>
+    obtain ⟨floor, present⟩ := head
+    simp only [List.foldl_cons]
+    rcases ih (if present then later declared floor else declared) with same | member
+    · rw [same]
+      cases present with
+      | false => exact .inl rfl
+      | true =>
+        simp only [ite_true, later]
+        split
+        · exact .inr (List.mem_cons_self ..)
+        · exact .inl rfl
+    · exact .inr (List.mem_cons_of_mem _ member)
+
 /-- Declare the version the document needs. One that declares none that can be read is
 left as it is. -/
 def raiseVersion (document : Json) : Json :=

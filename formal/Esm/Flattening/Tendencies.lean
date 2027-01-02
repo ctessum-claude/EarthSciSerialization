@@ -60,7 +60,7 @@ mutual
 `derive` cannot answer stays as written. `active` holds the names whose tendency or
 definition is being read. An `ic(…)` is read at the start of the run, so nothing in it
 is resolved (esm-spec §11.4.2). -/
-private partial def substitute (system : System) (active : List String) (expr : Json) : Json :=
+partial def substitute (system : System) (active : List String) (expr : Json) : Json :=
   match expr with
   | .arr items => .arr (items.map (substitute system active))
   | .obj fields =>
@@ -75,7 +75,7 @@ private partial def substitute (system : System) (active : List String) (expr : 
 /-- The time derivative of `expr`, or none when esm-spec §4.2 gives it no value: the
 tendency of a state, the derivative of an observed's definition, zero for a parameter
 or a number, and the sum, product and quotient rules. A name in `active` is a cycle. -/
-private partial def derive (system : System) (active : List String) (expr : Json) : Option Json := do
+partial def derive (system : System) (active : List String) (expr : Json) : Option Json := do
   match expr with
   | .num _ => return zero
   | .str name =>

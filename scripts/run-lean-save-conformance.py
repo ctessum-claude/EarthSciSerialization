@@ -77,9 +77,7 @@ def check_fixture(adapter, fixture, preserved):
         want = json.loads((TESTS / fixture["saves_as"]).read_bytes())
         faults += differences(normalize(want), normalize(saved))
     elif not fixture.get("load_transforms"):
-        faults += differences(
-            normalize(json.loads(path.read_bytes())), normalize(saved)
-        )
+        faults += differences(normalize(json.loads(path.read_bytes())), normalize(saved))
     if saved["esm"] != fixture.get("saved_esm", saved["esm"]):
         faults.append(f"saved as {saved['esm']}, not {fixture['saved_esm']}")
     before = key_counts(json.loads(path.read_bytes()), preserved, {})

@@ -81,6 +81,7 @@ import Esm.Document.Json
 import Esm.Document.Render
 import Esm.Document.Version
 import Esm.Document.Save
+import Esm.Rewrite.Registry
 import Esm.Document.Number
 import Esm.Document.Strings
 import Esm.Document.Yaml

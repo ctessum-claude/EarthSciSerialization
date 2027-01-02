@@ -137,6 +137,8 @@ structure State where
   component : String
   rhs : Option Json
 
+/-- What the decision reads: the scalar states in the order of their equations, and what
+coupling entries with a `lifting` that is not pointwise take out of it. -/
 structure Request where
   states : List State
   indexSets : Entries
@@ -157,7 +159,7 @@ private def size? (indexSets : Entries) (name : String) : Option Int :=
   | _ => none
 
 /-- The operator `makearray`s of a right-hand side, outermost first. -/
-private partial def makearrays : Json → List Json
+partial def makearrays : Json → List Json
   | .arr items => items.flatMap makearrays
   | tree@(.obj fields) =>
     if (get tree "op" >>= string?) == some "makearray" then [tree]
@@ -183,7 +185,7 @@ private partial def firstName : Json → Option String
     | _ => none
 
 /-- One past the largest index the regions address on each axis. -/
-private def extents (makearray : Json) : Option (List Int) := do
+def extents (makearray : Json) : Option (List Int) := do
   let .arr regions ← get makearray "regions" | none
   let boxes : List (List (Int × Int)) ← regions.mapM fun region => do
     let .arr bounds := region | none
@@ -195,8 +197,15 @@ private def extents (makearray : Json) : Option (List Int) := do
   guard (more.all (·.length == first.length))
   return more.foldl (List.zipWith max) first
 
-/-- The operator route (esm-libraries-spec §4.7.5, "Pointwise lift: index sets"). -/
-private def operatorGrid (shapes : Std.HashMap String (Option (List String))) (indexSets : Entries)
+/-- The grid of a state whose right-hand side holds the operator `makearray`s `operators`
+(esm-libraries-spec §4.7.5, "Pointwise lift: index sets"). Its loops are those of the
+first read of a whole cell of the state inside one, its sizes the `extents` of the first.
+The index set of each axis is the one that the array operands read at its loop name
+there, if they agree on one of that size; a loop that stands for two axes names none.
+Otherwise it is the only declared index set of
+that size, and otherwise a synthetic one, `_liftdim<axis>_<size>`, which is added to the
+document's. -/
+def operatorGrid (shapes : Std.HashMap String (Option (List String))) (indexSets : Entries)
     (state : String) (operators : List Json) (synthetic : Entries) : Except Failure (Grid × Entries) := do
   let some sizes := operators.head?.bind extents
     | throw (unsupported s!"{state}: a lift onto a makearray whose regions have no extent")
@@ -226,10 +235,15 @@ private def operatorGrid (shapes : Std.HashMap String (Option (List String))) (i
       axes := axes ++ [axis]
   return (⟨loops, axes⟩, synthetic)
 
-/-- Decide which states are lifted and onto which grid. The search repeats until
-no new component is lifted; every lifted component's candidates are then found
-once more, with its own states read as scalars (esm-libraries-spec §4.7.5,
-"Fixpoint"). -/
+/-- Decide which states are lifted and onto which grid. A state is a candidate when its
+right-hand side holds an operator `makearray`, whose grid it takes, or is an array, and
+then its grid is the index sets of that array, each of a declared size. When a component
+has a candidate, every scalar state of it is lifted: one with a `makearray` onto its own
+grid, and the others onto that of the first candidate, in the order of the equations. All
+candidates of a component have to name the same index sets. Lifting a component can make
+the right-hand sides of others arrays, so the search repeats until no new component is
+lifted. Every lifted component's candidates are then found once more and compared with
+its grid, its own states read as scalars. -/
 partial def decide (system : Shapes.System) (request : Request) : Except Failure Result := do
   let components := (request.states.map (·.component)).eraseDups
   let lifted (result : Result) (except : String) : Shapes.System :=

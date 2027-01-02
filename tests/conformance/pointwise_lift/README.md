@@ -25,8 +25,8 @@ then records the choice in the same three places:
 There is no separate runner. Each fixture is a case of the flatten corpus,
 `tests/conformance/flatten/cases.json`, under the tier `pointwise_lift`, so every
 binding's flatten-corpus test checks it: the state's `shape`, `lifted_shapes`,
-`index_sets` (in order, synthetic sets included) and the equations, in canonical JSON. The Python
-oracle generates the corpus (`scripts/generate-flatten-corpus.py`).
+`index_sets` (in order, synthetic sets included) and the equations, in canonical JSON. Lean is
+the reference of the corpus (`scripts/generate-flatten-corpus.py`).
 
 The other corpus cases with a lift (`advection_reaction_loaded_ic_bc`,
 `term_provenance_pointwise_lift`) are checked the same way.

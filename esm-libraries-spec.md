@@ -1914,11 +1914,9 @@ All libraries (including Core tier) must implement the flattening algorithm. Fla
    - **`variable_map`**: Replace the target parameter per §4.7.3. For every named transform, replace all occurrences of `Target.param` in the flattened equations with `Source.var` (scaled by `factor` for `additive`, `multiplicative` and `conversion_factor`) and remove the parameter from the target's parameter list. An Expression transform replaces the parameter with an observed variable of the same name (esm-spec §10.4).
    - **`operator_apply` / `callback`**: Record in the flattened system's metadata as opaque runtime references.
 
-   **3a. Resolve right-hand-side structural time derivatives (esm-spec §4.2).** Rewrite every
-   right-hand-side `D` with `wrt: "t"` (or no `wrt`) into the tendency the system already defines,
-   by the resolution table of esm-spec §4.2: a state's own tendency, an observed's definition
-   differentiated by the chain rule, `0` for a time-invariant name, and the sum, product and
-   quotient rules through `+ - neg * /`. A `D` the table cannot answer, and a cyclic chain, is left
+   **3a. Resolve right-hand-side structural time derivatives (esm-spec §4.2).** Every
+   right-hand-side `D` with `wrt: "t"` (or no `wrt`) is replaced by what the system already says
+   it is (`Tendencies.resolve`, under the field table below). A `D` without an answer, a cyclic chain included, is left
    standing for the `unlowered_operator` gate. Left-hand sides are never rewritten. A structural
    `D` inside a definition body, or applied to a reference, is resolved in the body without
    expanding, by esm-spec §9.6.4 rule 3 ("Time derivatives"): a parameter's derivative becomes a
@@ -2006,27 +2004,11 @@ All libraries (including Core tier) must implement the flattening algorithm. Fla
   unusable for building a right-hand side without filtering, and makes equation
   counts incomparable across bindings. A library classifies `ic` equations out at
   step 4 and reports them only in `field_ics`.
-- **`independent_variables` follows §4.7.6, and a PDE reaches step 4.** An
-  earlier draft of this table said `independent_variables` is "always `["t"]`"
-  because "an undiscretized spatial operator never reaches step 4". That was one
-  binding's stricter behaviour written up as though it were the format, and it
-  contradicts §4.7.6, which normatively tells libraries to scan equations for
-  `D` with `wrt != "t"` (and for axis names in any node's `dim` field) and add each referenced
-  spatial dimension. §4.7.6 governs: a model carrying undiscretized spatial
-  operators still flattens (its `system_kind` is derived without regard to
-  them, esm-spec §6.3.1).
-  Within the list, `t` comes first and the remaining spatial axes follow in
-  **document order** — the order the scan first encounters them, which is the
-  order the document names them in. `full_coupled` flattens to
-  `["t","lon","lat","lev"]`. The document-order rule applies here like anywhere
-  else; an earlier draft of this bullet carved out an exception for
-  lexicographic order, which was wrong on two counts. It was justified by three
-  bindings agreeing, but two of those had just been conformed to the third's
-  corpus, so their agreement was derivative rather than corroborating. And the
-  order is not cosmetic: for a PDE it is the order a downstream array layout
-  follows, so sorting it silently permutes the modeller's axes. A library that
-  accumulates the axes into an unordered set and sorts on the way out is
-  non-conforming even though its output looks stable.
+- **`independent_variables` follows §4.7.6, and a PDE reaches step 4.** A model that
+  carries undiscretized spatial operators still flattens. Its `system_kind` is derived
+  without regard to them (esm-spec §6.3.1). The order of the spatial axes is document order,
+  never a sorted one: it is the order a downstream array layout follows. `full_coupled`
+  flattens to `["t","lon","lat","lev"]`.
 - **Ordering (normative).** "Closed in step 2" above is an ordering requirement, not a
      parenthetical: each component's carried bodies are closed **before** the union is taken,
      and the deep-equal dedup compares closed bodies. A closed body reads nothing from any
@@ -2053,10 +2035,10 @@ TypeScript `camelCase`, others verbatim).
 | Field | Type | Contents |
 |---|---|---|
 | `independent_variables` | list of name | Computed by the §4.7.6 algorithm: `["t"]` for a 0D system, `["t", <spatial axes>]` for a PDE. This is what tells a downstream constructor whether the system is an ODE or a PDE. NOT always `["t"]`. |
-| `state_variables` | ordered map name → variable | The **solved-for vector**: every unknown the solver advances or solves for. Differential unknowns (under `D(·,t)`, including each reaction-system species that step 1 derives a `D` equation for — which is not all of them: see §4.6.1 for the reservoir and no-reaction exceptions), PLUS `algebraic_variables`, PLUS any arrayed observed with an indexed definition (`y[i] ~ …`). NOT the same set as esm-spec §6.3.1's `ode_states`. A species §4.6.1 emits no equation for is still IN this map — it is solved for either way; what changes is which half it lands in. |
+| `state_variables` | ordered map name → variable | The **solved-for vector**: every unknown the solver advances or solves for. NOT the same set as esm-spec §6.3.1's `ode_states`. A species that §4.6.1 derives no equation for is in it. |
 | `parameters` | ordered map name → variable | **ALL** parameters of every cadence, minus every `variable_map` target (§4.7.3). |
-| `observed_variables` | ordered map name → variable | Unknowns DEFINED by an equation, bare-LHS or indexed-LHS (esm-spec §6.3.1). One with a bare definition (`y ~ …`), scalar or arrayed, is eliminated by substitution and is NOT in `state_variables`; an arrayed one with an indexed definition (`y[i] ~ …`) is filled into a buffer and IS. |
-| `algebraic_variables` | ordered map name → variable | Unknowns CONSTRAINED only by an expression-LHS equation (esm-spec §6.3.1). A **subset** of `state_variables` — a DAE solves for them. |
+| `observed_variables` | ordered map name → variable | Unknowns DEFINED by an equation, bare or element by element (esm-spec §6.3.1). One with a bare definition (`y ~ …`), scalar or arrayed, is eliminated by substitution and is not in `state_variables`; an arrayed one with an indexed definition (`y[i] ~ …`) is filled into a buffer and is. |
+| `algebraic_variables` | ordered map name → variable | Unknowns only a constraint determines (esm-spec §6.3.1). A **subset** of `state_variables` — a DAE solves for them. |
 | `brownian_parameters` | ordered map name → variable | `update.kind == "wiener"`. A **subset** of `parameters`, not a sibling bucket. |
 | `discrete_parameters` | ordered map name → variable | Any other `update`. A **subset** of `parameters`. |
 | `equations` | list | The governing equations — dynamics and constraints — coupling applied, dot-namespaced. Entries classified out into `field_ics` are REMOVED from this list (see below). |
@@ -2070,6 +2052,16 @@ TypeScript `camelCase`, others verbatim).
 | `loader_fields` | list | Provider-served loaded fields the system consumes, one per data-fed parameter ("Loader fields" below). |
 | `lifted_shapes` | ordered map | Post-lift grid extents of each pointwise-lifted state, keyed by the state. The state's `shape` names the index sets of those extents ("Pointwise lift: index sets" below). |
 | `initialization_equations` | list | *(esm 2.5.0.)* Every initialization equation (esm-spec §11.4.3: an equation that mentions `ic`) that is not an explicit initial condition, in document order, named as `equations` are: namespaced in the component's scope (step 2, definition rename included), then rewritten by the `operator_compose` merged-away rename and the `variable_map` substitution (step 3), so an initialization equation never names a variable the flattened system does not declare. Such equations are REMOVED from `equations`, as `field_ics` entries are. A document's deprecated `initialization_equations` block reaches flatten already rewritten into `ic` equations (esm-spec §11.4.4). Not in the flatten corpus. *(Before 2.5.0 the field held the old block and was optional.)* |
+
+**Normative definition (Lean).** Which entries a field of the table has, and step 3a:
+
+- [`Esm.Flattening.Tendencies.resolve`](formal/Esm/Flattening/Tendencies.lean), [`Esm.Flattening.Tendencies.derive`](formal/Esm/Flattening/Tendencies.lean): the right-hand sides after step 3a, by the table of esm-spec §4.2.
+- [`Esm.Flattening.sortEquations`](formal/Esm/Flattening/Collect.lean): `equations`, `field_ics` and `initialization_equations`, each equation in one of them, with [`Esm.Flattening.explicitInitial`](formal/Esm/Flattening/Collect.lean) for what an explicit initial condition is.
+- [`Esm.Flattening.checkInitialCells`](formal/Esm/Flattening/Collect.lean): two initial conditions of one state that set the same cell.
+- [`Esm.Flattening.Defined.of`](formal/Esm/Flattening/Collect.lean): how left-hand sides define unknowns, from which [`Esm.Flattening.Defined.isSolved`](formal/Esm/Flattening/Collect.lean) gives `state_variables`, [`Esm.Flattening.Defined.isObserved`](formal/Esm/Flattening/Collect.lean) `observed_variables` and [`Esm.Flattening.Defined.isAlgebraic`](formal/Esm/Flattening/Collect.lean) `algebraic_variables`.
+- [`Esm.Flattening.isBrownian`](formal/Esm/Flattening/Collect.lean), [`Esm.Flattening.isDiscrete`](formal/Esm/Flattening/Collect.lean): `brownian_parameters` and `discrete_parameters`.
+- [`Esm.Flattening.systemKind`](formal/Esm/Flattening/Collect.lean): the derived `system_kind`.
+- [`Esm.Flattening.checkOneTendency`](formal/Esm/Flattening/Collect.lean), [`Esm.Flattening.checkOneRole`](formal/Esm/Flattening/Collect.lean), [`Esm.Flattening.checkBalance`](formal/Esm/Flattening/Collect.lean): the counts of equations and unknowns that are refused.
 
 - **The parameter subsets do not partition the struct; they partition `parameters`.**
   esm-spec §6.3.1 states that `brownian_parameters`, `discrete_parameters`,
@@ -2152,64 +2144,36 @@ rewrites their equations.
 - **Scalar state.** A state is scalar when it declares no `shape` or `shape: []`. A state is a
   name in `state_variables` that no bare-LHS equation defines: an ODE state, or a reaction-system
   species, including one §4.6.1 derives no equation for.
-- **Shape inference.** The lift reads the value axes of an expression, an ordered list of index
-  sets (empty for a scalar) or *undecided*, by these rules (esm-spec §4.3.4):
-  - a number, a `const` whose value is a number, `true`, `false`, and `t` are scalars;
-  - a name is its declared `shape` (`[]` is a scalar); a state already lifted is its lift index
-    sets; a parameter declared without a shape is a scalar; an unknown declared without a shape
-    and defined by a bare-LHS equation has the axes of that definition; any other unknown declared
-    without a shape is a scalar;
-  - a structural `D(e)` (`wrt` `t` or absent) has the axes of `e`;
-  - an elementwise operator (esm-spec §4.3.4: a scalar operator, or a `broadcast` whose `fn` is
-    one) has the union of its operands' axes, in order of first appearance, and is undecided if
-    any operand is (esm-spec §4.3.4, "An undeclared result takes the union");
-  - an `index` whose subscripts are all scalars is a scalar, and is undecided otherwise;
-  - a `faq` with no output indices is a scalar; one whose every output index ranges
-    `{"from": X}` has those index sets in `output_idx` order; any other is undecided;
-  - an `apply_operator` reference has the axes of its expansion (esm-spec §9.6.4
-    rule 2). A binding decides it on the definition's body, once per instance (esm-spec §9.6.4
-    rule 3), reading each parameter as the axes of what it binds; it MUST NOT treat a
-    reference as undecided because it is a reference, since a firing discretization rule writes
-    one (esm-spec §9.6.3 constraint 7);
-  - every other node is undecided.
 
-  A definition is followed once and its answer remembered, so the answer does not depend on the
-  order equations are visited in; a name reached again while its own definition is being read
-  (a cycle) is undecided.
-- **Candidates.** A scalar state is a candidate when its merged equation's right-hand side
-  carries an operator `makearray`, read on the expanded tree as in "Pointwise lift: index sets"
-  below — a reference whose body holds the `makearray`, such as the reference a firing
-  discretization rule writes (esm-spec §9.6.3 constraint 7), carries it (the operator route; its grid follows "Pointwise lift: index
-  sets" below), or when that right-hand side's value axes are decided and not empty (its grid is
-  those index sets, each of which MUST declare a `size`).
-- **The whole component.** A component is a top-level `models` or `reaction_systems` entry with
-  its subsystems: the first segment of a flattened name. When a component has a candidate, every
-  scalar state of the component is lifted. All its candidates MUST name the same set of index
-  sets; when two do not, flatten refuses the document with the binding's dimension-promotion
-  error (`DimensionPromotionError`) naming the component and the two states. The component's grid
-  is its first candidate's, in equation order. A state lifted by the operator route keeps the grid
-  and loops its own `makearray` gives; every other state of the component takes the component's
-  grid, with `lifted_shapes` the declared sizes of its index sets.
-- **Fixpoint.** Lifting a component makes its states arrays, and so can make the right-hand
-  sides of other components arrays. The candidate search repeats, reading each lifted state at its
-  lift index sets, until a pass lifts no new component. A state of a component already lifted can
-  only then become a candidate, so once the search settles the candidates of every lifted
-  component are found once more, reading the component's own states as scalars and every other
-  lifted state at its lift index sets; each MUST name the same set of index sets as the
-  component's grid, or flatten refuses the document as above. Which pass lifted what therefore
-  never changes the answer.
-- **Non-pointwise coupling.** A coupling entry whose `lifting` is present and not `"pointwise"`
-  does not trigger the lift. For such a `variable_map`, its `from` reads as a scalar when the lift
-  decides the candidates of the component its `to` names. Such an `operator_compose` takes the
-  components in its `systems` out of the operator route. Neither exempts a component from a
-  pointwise route: when another read makes one of its states a candidate, the component is lifted,
-  and every array it reads is then read per cell.
-- **The rewrite.** Each lifted state's `D` equation becomes the two `faq` wrappers below, its
-  contributions read per cell. A state lifted by the operator route uses the loop symbols of its
-  `makearray`. Any other uses `_p0, _p1, …` in the order of its index sets, each prefixed with one
-  more `_` until none is a name the equation's left- or right-hand side reads or binds (the rule
-  of esm-spec §9.6.11). A lifted state with no equation is given its `shape` and its
-  `lifted_shapes` entry only.
+Illustration: a box model whose `k` a `variable_map` replaces with a field on `[x, y]` has an
+array right-hand side, so all its scalar states become fields on `[x, y]`.
+
+**Normative definition (Lean).**
+
+- [`Esm.Flattening.Shapes.axes`](formal/Esm/Flattening/Shapes.lean): shape inference, the value axes of an expression: an
+  ordered list of index sets, empty for a scalar, or *undecided*.
+- [`Esm.Flattening.Lift.decide`](formal/Esm/Flattening/Lift.lean): the candidates, the whole component and the
+  fixpoint. It says which states are lifted and onto which grid, for the states and the
+  exceptions of a [`Esm.Flattening.Lift.Request`](formal/Esm/Flattening/Lift.lean).
+- [`Esm.Flatten.Lift.conflict`](formal/Esm/Flatten/Lift.lean): two candidates of a component
+  that name different index sets, refused with the binding's dimension-promotion error
+  (`DimensionPromotionError`) naming the component and the two states.
+- [`Esm.Flattening.nonPointwise`](formal/Esm/Flattening/Coupled.lean): whether a coupling entry's `lifting` keeps it
+  from triggering the lift. Such a `variable_map` gives the `scalarReads` of the request, and
+  such an `operator_compose` its `elementwiseOnly`.
+- [`Esm.Flattening.liftPointwise`](formal/Esm/Flattening/LiftEquations.lean): the lifted equations, read per cell by
+  [`Esm.Flattening.Lift.cell`](formal/Esm/Flattening/Lift.lean) and ranged over the grid by
+  [`Esm.Flattening.Lift.Grid.wrap`](formal/Esm/Flattening/Lift.lean), with the loop symbols of
+  [`Esm.Flattening.Lift.Grid.fresh`](formal/Esm/Flattening/Lift.lean) unless the operator `makearray` gives them.
+
+**Also normative (not in Lean).**
+
+- **References.** An `apply_operator` reference has the axes of its expansion (esm-spec §9.6.4
+  rule 2). A binding decides it on the definition's body, once per instance (esm-spec §9.6.4
+  rule 3), reading each parameter as the axes of what it binds; it MUST NOT treat a
+  reference as undecided because it is a reference, since a firing discretization rule writes
+  one (esm-spec §9.6.3 constraint 7). A reference whose body holds a `makearray` carries it.
+- **A state without an equation.** It is given its `shape` and its `lifted_shapes` entry only.
 - **Initial values.** A lifted state's scalar `default`, and a scalar `ic`, give their value to
   every cell. An array initial condition on a lifted state is accepted like one on a declared
   shape: a scoped `ic(Sys.x) ~ F` whose `F` is an array on the state's index sets, and per-cell
@@ -2223,29 +2187,20 @@ The cross-binding gate is the `pointwise_lift` tier of `tests/conformance/flatte
 carries; the other routes take their index sets from the array operands, as above. A state that
 already declares a non-empty `shape` lives on a grid and is not lifted: its equation is left
 as merged, its declared `shape` stands, and it has no `lifted_shapes` entry (pinned by
-`tests/conformance/pointwise_lift/fixtures/lift_skips_shaped_state.esm`). The grid
-has rank `k`; the extent `n_d` of dimension `d` is the largest cell index the first such
-`makearray`'s `regions` address in that dimension; the loop symbol `ℓ_d` is read from a
-full-rank `index(<state>, ℓ_1, …, ℓ_k)` gather inside one of them. A binding MUST record which
-index set `X_d` each dimension lives on, chosen by the first rule that applies:
+`tests/conformance/pointwise_lift/fixtures/lift_skips_shaped_state.esm`).
 
-1. **Named by an operand.** Inside the equation's operator `makearray`s, at any depth and in
-   any child field, and read on the expanded tree (esm-spec §9.6.4 rule 4: a surviving
-   `apply_operator` reference counts as its expansion), every
-   `index(v, a_1, …, a_m)` whose `v` is a flattened variable declaring a shape
-   `[s_1, …, s_m]` names, at each position `p` whose index expression's first bare name is
-   the loop symbol `ℓ_d`, the index set `s_p`. A name counts only when the document's
-   `index_sets` declares it with `size` `n_d`, which rejects a staggered face array (one
-   longer) gathered at the same loops, and a loop symbol that appears at more than one
-   dimension names nothing. When exactly one name counts for dimension `d`, `X_d` is that
-   name.
-2. **The only index set of that size.** Otherwise, when exactly one index set the document
-   declares has `size` `n_d`, `X_d` is that set.
-3. **A synthetic index set.** Otherwise `X_d` is `_liftdim<d>_<n_d>`, `d` counted from 1
-   (`_liftdim1_3`). The flattened `index_sets` gains the entry
-   `{"kind": "interval", "size": n_d}` under that name, after the declared entries, in order
-   of first use, unless the name is already there. A document that declares that name with a
-   different size MUST be refused with the binding's dimension-promotion error.
+**Normative definition (Lean).**
+
+- [`Esm.Flattening.Lift.operatorGrid`](formal/Esm/Flattening/Lift.lean): the loops, the sizes and the index sets of the
+  grid. Each dimension takes its index set by the first of three rules: it is **named by an
+  operand** read at its loop, or is **the only index set of that size**, or is **a synthetic
+  index set** `_liftdim<d>_<n>`, which the flattened `index_sets` gains. A document that declares
+  that name with another size is refused with the binding's dimension-promotion error.
+- [`Esm.Flattening.Lift.makearrays`](formal/Esm/Flattening/Lift.lean): the operator `makearray`s of a right-hand side,
+  read on the expanded tree (esm-spec §9.6.4 rule 4).
+- [`Esm.Flattening.Lift.extents`](formal/Esm/Flattening/Lift.lean): the size their regions address.
+
+**Also normative (not in Lean).**
 
 "Declared" means the document's own `index_sets`: a synthetic set one lifted state added is
 never matched by size for the next. Then, for each lifted state `x`:
@@ -2278,7 +2233,7 @@ arrays, such as a 0-D component's coefficient `k = v · ρ / Δp` whose inputs a
 feeds from grid fields. The author wrote such a read elementwise and outside any `faq`; the lift
 is what puts it inside one, so a read the lift left bare would be refused at build as
 `faq_bare_array_operand` (esm-spec §4.3.1). Only a declared shape names an index set for the
-grid (rule 1 above). **A definition reference is read at the cell without expanding it**, by the
+grid ("named by an operand" above). **A definition reference is read at the cell without expanding it**, by the
 rule of esm-spec §9.6.11 "Realization": a reference whose value is an array (a stencil a
 discretization rule wrote, esm-spec §9.6.3 constraint 7) is read as `index(<reference>, ℓ…)`;
 inside a reference, a binding for a scalar-role parameter is read at the cell and a binding for
@@ -2454,10 +2409,13 @@ A single `.esm` file may still combine systems living on different spatial dimen
 2. **`couple`:** The connector equations' `from` and `to` references are resolved after promotion; a connector equation that ties a 0D source value to a PDE field produces a boundary-condition-like term at the point(s) selected by the coupling entry's regridding expression (e.g. a `slice` aggregate).
 3. **`variable_map`:** The source variable is promoted to the target domain before substitution, so `param_to_var` on a 0D parameter with a PDE-domain replacement produces a field that varies across the target grid.
 
-**Independent-variable computation.** After coupling, libraries compute the flattened system's `independent_variables` by:
-1. Starting with `[:t]`.
-2. Scanning every equation for spatial derivatives (`D` with `wrt ≠ "t"`) and for axis names in any node's `dim` field, and adding each referenced spatial dimension.
-3. Scanning every `domains` entry in the file for spatial axes and adding them.
+**Independent-variable computation.** After coupling, libraries compute the flattened system's `independent_variables`.
+
+**Normative definition (Lean).**
+
+- [`Esm.Flattening.independentVariables`](formal/Esm/Flattening/Collect.lean): time, then each spatial axis that an equation names, in document order, where [`Esm.Flattening.spatialAxes`](formal/Esm/Flattening/Collect.lean) gives the axes an expression names.
+
+**Also normative (not in Lean).** The spatial axes of every `domains` entry in the file are added too.
 
 The result is `[:t]` for purely 0D systems and `[:t, :x, :y, …]` for PDE systems. This is what tells a downstream constructor whether it has an ODE or a PDE.
 

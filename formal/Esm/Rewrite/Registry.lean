@@ -60,7 +60,8 @@ def colliding (owners : List Owner) (reserved : List String) : List String :=
   (List.range names.length).foldl (fun found _ => reaches found)
     (names.filter fun name => reserved.contains name || differs name)
 
-private structure Naming where
+/-- The names given so far. -/
+structure Naming where
   /-- The new name of an owner's definition. -/
   given : List ((Nat × String) × String) := []
   /-- A new name, the name it replaces, and the definition as it is compared. -/
@@ -79,7 +80,7 @@ where
 definition is the same once the references inside both are renamed. The colliding
 definitions it names are named first, in the order of their names, and so are the
 definitions of the same name that earlier owners hold. -/
-private partial def settle (owners : Array Owner) (collisions : List String) (index : Nat)
+partial def settle (owners : Array Owner) (collisions : List String) (index : Nat)
     (name : String) : StateM Naming Unit := do
   for earlier in List.range (index + 1) do
     if (← get).given.any (·.1 == (earlier, name)) then continue

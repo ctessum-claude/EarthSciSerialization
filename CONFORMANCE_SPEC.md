@@ -7828,8 +7828,8 @@ form the corpus uses for every expression (`equations`, event conditions and
 affects, expression bounds and defaults, field initial conditions), compared as
 a JSON value with every number in its canonical kind (§5.5.3.1). Every
 binding's flatten-corpus test compares the list EXACTLY and IN ORDER — the
-expressions, the origins and their order. The Python oracle
-generates it (`scripts/generate-flatten-corpus.py`), which also refuses a case in
+expressions, the origins and their order. Lean is its
+reference (`scripts/generate-flatten-corpus.py`); the generator also refuses a case in
 which an equation has no contribution, or a contribution has no origin, a
 malformed origin or a repeated one.
 

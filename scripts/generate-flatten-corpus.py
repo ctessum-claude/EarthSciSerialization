@@ -1455,8 +1455,7 @@ def _lean_record(adapter: str, path: str) -> dict:
                 "rhs": eq["rhs"],
                 "source_system": eq["source_system"],
                 "contributions": [
-                    {"rhs": c["expr"], "origins": c["origins"]}
-                    for c in eq["contributions"]
+                    {"rhs": c["expr"], "origins": c["origins"]} for c in eq["contributions"]
                 ],
             }
             for eq in flat["equations"]
@@ -1471,9 +1470,7 @@ def _lean_record(adapter: str, path: str) -> dict:
             for key in ("source_systems", "coupling_rules", "operator_applies", "callbacks")
         },
         "index_sets": list(flat["index_sets"]),
-        "field_ics": [
-            {"state": ic["target"], "expr": ic["rhs"]} for ic in flat["field_ics"]
-        ],
+        "field_ics": [{"state": ic["target"], "expr": ic["rhs"]} for ic in flat["field_ics"]],
         "loader_fields": [
             {key: f[key] for key in ("name", "owner", "source", "file_variable", "cadence")}
             for f in flat["loader_fields"]

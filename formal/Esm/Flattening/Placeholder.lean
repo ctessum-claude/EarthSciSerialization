@@ -45,6 +45,7 @@ structure Operator where
 def peers (operators : List Operator) (operator : Operator) : List Operator :=
   operators.filter fun other => other.path != operator.path && other.systems.any operator.systems.contains
 
+/-- Every name an equation reads or writes. -/
 def namesRead (equation : Equation) : List String :=
   referenceNames [] equation.lhs ++ referenceNames [] equation.rhs
 
@@ -208,6 +209,8 @@ def frame (operators : List Operator) (operator : Operator) (flat : Flat) (shape
       | some [], none => .scalar
       | some axes, none => .outside [] axes }
 
+/-- Refuse a subsystem of the operator model at `path` that has the name of the instance scope
+for `state`: its paths would be ambiguous. -/
 def scopeNameTaken (paths : Std.HashSet String) (path state : String) : Except Failure Unit :=
   let head := rootOf state
   if paths.contains s!"{path}.{head}" then
@@ -285,6 +288,15 @@ def expand (operators : List Operator) (indexSets : Entries) (paths : Std.HashSe
     equations := equations.flatten, decls := decls.flatten, guesses := guesses.flatten
     instances := flat.instances.filter (fun (name, _) => !repeated.contains name) ++ instances
     scalarStates }
+
+/-- Point 4 of "Axes of `_var`" for a state that declares no shape and that the pointwise
+lift put on a grid: the grid has every declared index set of the operator model. -/
+def checkLiftedStates (flat : Flat) (grid : String → Option (List String)) : Except Failure Unit := do
+  for (operator, authored, axes) in flat.scalarStates do
+    let state := (flat.merged.lookup authored).getD authored
+    if let some lifted := grid state then
+      if let some axis := axes.find? (!lifted.contains ·) then
+        throw ⟨"placeholder_axis_missing", s!"{operator} onto {state} on {lifted}: {axis}"⟩
 
 /-- Rename names of declared variables wherever they stand, declarations included. Two
 declarations that take one name are one, the first. -/
