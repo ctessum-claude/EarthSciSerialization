@@ -315,6 +315,34 @@ end
 # The observeds fixed by the cells alone are kept between calls of the sections and
 # not by the function: a call the function runs must not leave the sections, which
 # run the call a lane faults in, with the values of other cells.
+@testset "a pointwise join gives its one term, signed zero and all" begin
+    # `w[i, b, c]` holds `-z[i]` where the keys of `b` and `c` are equal, and 0
+    # elsewhere: a join that reduces nothing adds nothing to its term.
+    doc = _lf_doc(jop("+", _LF_Z, 0.0))
+    model = doc["models"]["M"]
+    for (k, v) in (("kb", [1, 2, 3]), ("kc", [3, 2, 9]))
+        model["variables"][k] = Dict{String, Any}("type" => "parameter", "units" => "1", "shape" => Any["bin"], "default" => v)
+    end
+    model["variables"]["w"] = Dict{String, Any}("type" => "unknown", "units" => "1", "shape" => Any["x", "bin", "bin"])
+    joined = _lf_faq(("i", "b", "c"), jop("-", _LF_Z); ranges = merge(_lf_bins(), Dict("c" => Dict("from" => "bin"))))
+    joined["join"] = Any[Dict("on" => Any[Any["kb", "kc"]])]
+    z = [0.0, 2.0, 0.0, 0.0, -1.5, 0.0]
+    for (b, c, value) in ((2, 2, x -> -x), (3, 1, x -> -x), (1, 1, x -> 0.0))
+        model["equations"] = Any[
+            Dict("lhs" => "w", "rhs" => joined),
+            Dict("lhs" => _lf_faq(("i",), jD(jidx("z", "i"))), "rhs" => _lf_faq(("i",), jidx("w", "i", b, c))),
+        ]
+        got = map((Dict{String, Bool}(), _lf_off())) do passes
+            prob = esm_problem(doc, (0.0, 1.0); passes)
+            lp = _lf_lanes(prob)
+            ws = rhs_workspace(lp)
+            @test (ws.f!.whole !== nothing) == isempty(passes)
+            _lf_du(lp, ws, prob.p, z, 0.0, 6)
+        end
+        @test got[1] == got[2] == _lf_bits(value.(z))
+    end
+end
+
 @testset "a fault after calls at other cells and times" begin
     d = _lf_pass_doc(; last = _lf_taken(_LF_Z))
     on, off = esm_problem(d, (0.0, 1.0)), esm_problem(d, (0.0, 1.0); passes = _lf_off())

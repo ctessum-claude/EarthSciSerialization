@@ -882,9 +882,15 @@ function _list_nest!(b::_ListBuild, g::_LaneNest)
                     all(col -> all(k -> col[fs[k]] == col[es[k]], eachindex(es)), F.cols) ||
                         _no_list(:terms_differ_by_lane)
                 end
-                for e in es
-                    foreach((r, col) -> b.loops[r] = col[e], F.refs, F.cols)
-                    s = _list_fn!(b, fr, f, Float64, s, term())
+                if isempty(F.refs)
+                    # A pointwise join has one term or none and gives the term
+                    # itself, as its section does (`_cg_fold`): `0.0 + -0.0` is `0.0`.
+                    isempty(es) || (s = term())
+                else
+                    for e in es
+                        foreach((r, col) -> b.loops[r] = col[e], F.refs, F.cols)
+                        s = _list_fn!(b, fr, f, Float64, s, term())
+                    end
                 end
             else
                 for js in Iterators.product(F.ranges...)
