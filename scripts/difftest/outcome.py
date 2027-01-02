@@ -123,6 +123,12 @@ class Lean:
             status, _, errors = self.run("flatten", request["path"])
             if status:
                 answer["flatten_error"] = errors.strip() or f"exit {status}"
+            else:
+                status, output, errors = self.run("save", request["path"])
+                if status:
+                    answer["save_error"] = errors.strip() or f"exit {status}"
+                else:
+                    answer["saved"] = json.loads(output)
             if request["evaluate"]:
                 keys = [{"test_id": t, "assertion_idx": i} for t, i in request["assertions"]]
                 status, output, errors = self.run(
@@ -247,11 +253,12 @@ def differences(
     if any(codes.values()):
         return found
 
-    saved = {n: numbers(a["saved"]) for n, a in bindings.items() if a.get("saved") is not None}
+    saved = {n: numbers(a["saved"]) for n, a in answers.items() if a.get("saved") is not None}
     usual = reference(saved) if saved else None
-    for name, answer in bindings.items():
+    for name, answer in answers.items():
         if "save_error" in answer:
-            report("unsaved", name, detail=answer["save_error"])
+            kind = "unmodelled" if code_of(answer["save_error"]) in UNMODELLED else "unsaved"
+            report(kind, name, detail=answer["save_error"])
         elif name in saved and saved[name] != usual:
             report("saved", name, detail="the saved document differs")
 

@@ -509,11 +509,10 @@ loaded one (esm-spec §9.6.4 rule 5): mounts resolved in place, operator calls a
 the definitions they need kept in one `operators` block for each component
 (`Esm/Rewrite/Registry.lean`), enum symbols lowered, and the declared version raised
 to what the document then holds (`Esm/Document/Save.lean`). Every other field is as
-the author wrote it. A library of operators is saved as it is. It refuses with
+the author wrote it. A library of operators keeps its metaparameters open. The command refuses with
 `unsupported_construct`:
 
 - a component that `lift_over` mounts;
-- a library of operators that imports another;
 - a subsystem that rewrites a definition of the component around it differently,
   or one that holds another definition of that name and still reaches it.
 

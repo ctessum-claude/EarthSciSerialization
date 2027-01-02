@@ -33,12 +33,19 @@ def hasBound (accepts : Json → Bool) (component : Json) : Bool :=
       ["lb", "ub"].any fun key => (look key declaration).any accepts
   | _ => false
 
-/-- Each construct that a mount can bring into a document of an earlier version, with the
-version that introduced it. -/
+/-- Whether a component, or the document itself, holds a block of definitions. -/
+def hasDefinitions (node : Json) : Bool :=
+  (look "operators" node).any (fun | .obj _ => true | _ => false) &&
+    ["variables", "species", "metadata"].any fun key => (look key node).isSome
+
+/-- Each construct that loading can bring into a document of an earlier version, with the
+version that introduced it: what a mount brings in, and the present name of the blocks
+of definitions (§9.6.5). -/
 def floors : List ((Nat × Nat) × (Json → Bool)) := [
   ((1, 1), holds (isOp ["faq"])),
   ((1, 2), holds fun node => (look "op" node).isSome && (look "units" node).isSome),
   ((2, 1), holds (hasBound fun _ => true)),
+  ((2, 4), holds hasDefinitions),
   ((2, 6), holds (isOp ["gamma", "loggamma", "erf", "erfc"])),
   ((2, 7), holds (hasBound fun | .obj _ => true | _ => false)),
   ((2, 8), holds fun node => (look "placeholder" node).isSome && (look "variables" node).isSome)]

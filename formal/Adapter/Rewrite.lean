@@ -1,5 +1,6 @@
 import Adapter.OrderedJson
 import Esm.Document.Source.InitMigration
+import Esm.Document.Save
 import Adapter.CouplingRewrite
 import Adapter.LibraryEnums
 import Esm.Rewrite.Applications
@@ -1031,19 +1032,6 @@ partial def sortEmitted : Json → Json
         else sortEmitted value)))
   | leaf => leaf
 
-private partial def carriesOperators (component : Json) : Bool :=
-  !((operatorEntries component).isEmpty) ||
-    (fields ((field component "subsystems").getD .null)).any fun (_, child) => carriesOperators child
-
-/-- Emitted registries use the §9.6.12 spelling. Keep any declared version
-at or above that format's floor. -/
-private def stampRegistryVersion (document : Json) : Json :=
-  if !(CouplingRewrite.components document).any (carriesOperators ∘ Prod.snd) then document
-  else match Esm.Document.Version.declared document with
-    | some version => if version.1 > 2 || (version.1 == 2 && version.2 ≥ 4) then document
-      else Imports.set document "esm" (.str "2.4.0")
-    | none => Imports.set document "esm" (.str "2.4.0")
-
 private def projectDocument (document authored : Json) (mode : Projection)
     (transforms : List CouplingRewrite.Transform) (deferred : Std.HashSet Nat := {})
     (keepDefinitions : Bool := false) : Except Failure (Json × List (Nat × Json)) := do
@@ -1059,7 +1047,7 @@ private def projectDocument (document authored : Json) (mode : Projection)
       result := Imports.set result collection (.obj (children.map fun (name, lower) => (name, lower.component)))
       rewritten := rewritten ++ children.flatMap (·.2.transforms)
   let normalized := Doc.loadSpelling (CouplingRewrite.replaceBodies result rewritten)
-  return ((if mode == .emitted then stampRegistryVersion normalized else normalized), rewritten)
+  return ((if mode == .emitted then Esm.Document.Save.raiseVersion normalized else normalized), rewritten)
 
 private def documentProjection (document authored : Json) (mode : Projection)
     (deferred : Std.HashSet Nat := {}) : Except Failure Json := do

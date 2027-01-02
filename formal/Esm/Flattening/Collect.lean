@@ -35,28 +35,112 @@ def checkInitialCells (indexSets : Entries) : List (String × Json) → Except F
         | none => throw (unsupported s!"two initial conditions of {name} over cells that cannot be read off")
     checkInitialCells indexSets more
 
+/-- The state and the value of an equation that is an explicit initial condition
+(esm-spec §11.4.3): one side is `ic(state)` and the other mentions no `ic`. -/
+def explicitInitial (equation : Equation) : Option (String × Json) :=
+  match scalarTarget equation.lhs "ic", scalarTarget equation.rhs "ic" with
+  | some state, none => if mentionsOp "ic" equation.rhs then none else some (state, equation.rhs)
+  | none, some state => if mentionsOp "ic" equation.lhs then none else some (state, equation.lhs)
+  | _, _ => none
+
+/-- The equations of the flattened system by what they are for, each list in document
+order. An equation is in one of the three. -/
+structure Sorted where
+  /-- Dynamics and constraints: the equations that do not mention `ic`. -/
+  equations : List Equation
+  /-- The explicit initial conditions, `field_ics`. -/
+  initial : List (String × Json)
+  /-- Every other equation that mentions `ic`. -/
+  initialization : List Equation
+
+def sortEquations (equations : List Equation) : Sorted where
+  equations := equations.filter (!·.mentionsIc)
+  initial := (equations.filter (·.mentionsIc)).filterMap explicitInitial
+  initialization := equations.filter fun equation => equation.mentionsIc && (explicitInitial equation).isNone
+
+/-- How the left-hand sides of the equations name the unknowns (esm-spec §6.3.1). -/
+structure Defined where
+  /-- The left-hand sides that name each unknown, bare, through `index` or under `D`. -/
+  sides : Std.HashMap String (List Json)
+  /-- The unknowns that are a left-hand side themselves, `y ~ …`. -/
+  bare : Std.HashSet String
+  /-- The unknowns under a time derivative. -/
+  differentiated : Std.HashSet String
+
+def Defined.of (equations : List Equation) : Defined where
+  sides := equations.foldl (init := {}) fun sides equation =>
+    match definitionTarget equation with
+    | some name => sides.insert name (equation.lhs :: sides[name]?.getD [])
+    | none => sides
+  bare := Std.HashSet.ofList (equations.filterMap fun equation => string? equation.lhs)
+  differentiated := Std.HashSet.ofList (equations.filterMap (derivativeTarget ·.lhs))
+
+/-- An observed unknown is defined by an equation, bare or element by element, and has no
+time derivative on a left-hand side: `observed_variables`. -/
+def Defined.isObserved (defined : Defined) (name : String) : Bool :=
+  (defined.sides.contains name || defined.bare.contains name) && !defined.differentiated.contains name
+
+/-- What the solver solves for, `state_variables`: every unknown that no bare definition
+replaces where it is read. -/
+def Defined.isSolved (defined : Defined) (name : String) : Bool := !defined.bare.contains name
+
+/-- An unknown that only a constraint determines: `algebraic_variables`. It is one of
+those solved for. -/
+def Defined.isAlgebraic (defined : Defined) (name : String) : Bool :=
+  defined.isSolved name && !defined.differentiated.contains name && !defined.isObserved name
+
+/-- Two equations for the whole derivative of one state conflict. -/
+def checkOneTendency (equations : List Equation) : Except Failure Unit :=
+  let (_, twice) := (equations.filterMap (scalarTarget ·.lhs "D")).foldl
+    (init := (({} : Std.HashSet String), []))
+    fun (seen, twice) name => if seen.contains name then (seen, name :: twice) else (seen.insert name, twice)
+  if twice.isEmpty then .ok ()
+  else .error ⟨"conflicting_derivative", ", ".intercalate (sortedNames twice)⟩
+
+/-- An unknown with a derivative and a definition has one equation too many (CONFORMANCE
+§5.52). The message names it and its equations. -/
+def checkOneRole (equations : List Equation) (defined : Defined) : Except Failure Unit :=
+  let dynamic := Std.HashSet.ofList (equations.filterMap (scalarTarget ·.lhs "D"))
+  match (sortedNames (defined.bare.toList.filter dynamic.contains)).head? with
+  | none => .ok ()
+  | some name =>
+    let spell (equation : Equation) := s!"{Esm.Document.render equation.lhs} ~ {Esm.Document.render equation.rhs}"
+    let defining := equations.filter fun equation => definitionTarget equation == some name
+    .error ⟨"equation_count_mismatch", s!"{name}: " ++ "; ".intercalate (defining.map spell)⟩
+
+/-- The whole flattened system has as many equations as unknowns (esm-spec §4.9.4). The
+equations for the elements of one array count as one. A species that no equation targets
+is not counted (esm-libraries-spec §4.6.1). -/
+def checkBalance (isSpecies : Variable → Bool) (arrayed : Std.HashSet String) (unknowns : List Variable)
+    (equations : List Equation) (defined : Defined) : Except Failure Unit :=
+  let counted := unknowns.filter fun var => !isSpecies var || defined.sides.contains var.name
+  let count := arrayed.fold (init := equations.length) fun count name =>
+    count - ((defined.sides[name]?.getD []).length - 1)
+  if counted.length == count then .ok ()
+  else
+    let missing := sortedNames ((Variable.keys counted).filter (!defined.sides.contains ·))
+    let named := if missing.isEmpty then "" else s!"; missing equations for {", ".intercalate missing}"
+    .error ⟨"equation_count_mismatch",
+      s!"Number of equations ({count}) does not match number of unknowns ({counted.length}){named}"⟩
+
+/-- The parameters that `update.kind: "wiener"` makes random: `brownian_parameters`. -/
+def isBrownian (var : Variable) : Bool :=
+  (updateRules var.declaration).any fun rule => updateKind rule == some "wiener"
+
+/-- The parameters that any other rule updates: `discrete_parameters`. -/
+def isDiscrete (var : Variable) : Bool := !(updateRules var.declaration).isEmpty && !isBrownian var
+
+/-- What kind of system the flattened one is (esm-spec §6.3.1): stochastic when a
+parameter is brownian, else differential when a state has a derivative. -/
+def systemKind (parameters : List Variable) (defined : Defined) : String :=
+  if parameters.any isBrownian then "sde" else if defined.differentiated.isEmpty then "nonlinear" else "ode"
+
+/-- Check the collected system, apply the pointwise lift, resolve the time derivatives on
+right-hand sides, and write the fields of the flattened system in that order
+(esm-libraries-spec §4.7.5). -/
 def encode (document : Json) (roots reactionOwners : List String) (flat : Flat) :
     Except Failure Json := do
-  let mut equations := []
-  let mut initial := []
-  let mut initialization := []
-  -- §11.4.3: an explicit initial condition sets a starting value; every other
-  -- equation that mentions `ic` belongs to the initialization system.
-  for equation in flat.equations do
-    match scalarTarget equation.lhs "ic", scalarTarget equation.rhs "ic" with
-    | some state, none =>
-      if mentionsOp "ic" equation.rhs then initialization := equation :: initialization
-      else initial := (state, equation.rhs) :: initial
-    | none, some state =>
-      if mentionsOp "ic" equation.lhs then initialization := equation :: initialization
-      else initial := (state, equation.lhs) :: initial
-    | _, _ =>
-      if mentionsOp "ic" equation.lhs || mentionsOp "ic" equation.rhs then
-        initialization := equation :: initialization
-      else equations := equation :: equations
-  equations := equations.reverse
-  initial := initial.reverse
-  initialization := initialization.reverse
+  let mut { equations, initial, initialization } := sortEquations flat.equations
   let parameters := flat.decls.filter Variable.isParameter
   let unknowns := flat.decls.filter (fun var => !var.isParameter)
   let unknownNames := Std.HashSet.ofList (Variable.keys unknowns)
@@ -64,49 +148,19 @@ def encode (document : Json) (roots reactionOwners : List String) (flat : Flat) 
     if let some name := definitionTarget equation then
       -- A placeholder that no `operator_compose` expanded is counted below.
       unless name == "_var" || unknownNames.contains name do throw ⟨"equation_defines_parameter", name⟩
-  -- §6.3.1: an unknown differentiated on some left-hand side is an ODE state;
-  -- one an equation names there otherwise, bare or through `index`, is observed.
-  -- The state map also carries an observed no bare left-hand side defines.
-  let writers := equations.foldl (init := ({} : Std.HashMap String (List Json))) fun writers equation =>
-    match definitionTarget equation with
-    | some name => writers.insert name (equation.lhs :: writers[name]?.getD [])
-    | none => writers
-  let bareNames := Std.HashSet.ofList (equations.filterMap fun equation => string? equation.lhs)
-  let derivativeNames := Std.HashSet.ofList (equations.filterMap (derivativeTarget ·.lhs))
-  let isObserved (var : Variable) := (writers.contains var.name || bareNames.contains var.name) &&
-    !derivativeNames.contains var.name
+  let defined := Defined.of equations
+  let isObserved (var : Variable) := defined.isObserved var.name
   let arrayed := Std.HashSet.ofList ((unknowns.filter fun var =>
-    !(var.shape?.getD []).isEmpty || (writers[var.name]?.getD []).any writesElements).map (·.name))
-  let dynamicNames := equations.filterMap fun equation => scalarTarget equation.lhs "D"
+    !(var.shape?.getD []).isEmpty || (defined.sides[var.name]?.getD []).any writesElements).map (·.name))
   let observed := unknowns.filter isObserved
-  let states := unknowns.filter (fun var => !bareNames.contains var.name)
-  let (dynamicSet, duplicateTendencies) := dynamicNames.foldl (init := (({} : Std.HashSet String), []))
-    fun (seen, duplicates) name =>
-      if seen.contains name then (seen, name :: duplicates) else (seen.insert name, duplicates)
-  unless duplicateTendencies.isEmpty do
-    throw ⟨"conflicting_derivative", ", ".intercalate (sortedNames duplicateTendencies)⟩
-  -- §6.3.1 makes such an unknown an ODE state; CONFORMANCE §5.52 refuses the
-  -- second definition, naming the unknown and both equations.
-  if let some name := (sortedNames (bareNames.toList.filter dynamicSet.contains)).head? then
-    let spell (equation : Equation) := s!"{Esm.Document.render equation.lhs} ~ {Esm.Document.render equation.rhs}"
-    let defining := equations.filter fun equation => definitionTarget equation == some name
-    throw ⟨"equation_count_mismatch", s!"{name}: " ++ "; ".intercalate (defining.map spell)⟩
+  let states := unknowns.filter (defined.isSolved ·.name)
+  checkOneTendency equations
+  checkOneRole equations defined
   let indexSets := entries document "index_sets"
   for var in unknowns do
-    if arrayed.contains var.name && writers.contains var.name then
-      checkCover indexSets var (writers[var.name]?.getD []).reverse
-  -- §4.9.4 (Q-134): the whole flattened system balances. An arrayed unknown's
-  -- equations count as one. A reaction-system
-  -- species no equation targets is the inert or catalyst case that
-  -- esm-libraries-spec §4.6.1 leaves to the backend, so it is not counted.
-  let counted := unknowns.filter fun var => !reactionOwners.contains var.owner || writers.contains var.name
-  let equationCount := arrayed.fold (init := equations.length) fun count name =>
-    count - ((writers[name]?.getD []).length - 1)
-  if counted.length != equationCount then
-    let missing := sortedNames ((Variable.keys counted).filter (!writers.contains ·))
-    let named := if missing.isEmpty then "" else s!"; missing equations for {", ".intercalate missing}"
-    throw ⟨"equation_count_mismatch",
-      s!"Number of equations ({equationCount}) does not match number of unknowns ({counted.length}){named}"⟩
+    if arrayed.contains var.name && defined.sides.contains var.name then
+      checkCover indexSets var (defined.sides[var.name]?.getD []).reverse
+  checkBalance (reactionOwners.contains ·.owner) arrayed unknowns equations defined
   checkInitialCells indexSets initial
   for (name, _) in initial do
     unless states.any fun var => var.name == name && !isObserved var do
@@ -192,13 +246,8 @@ def encode (document : Json) (roots reactionOwners : List String) (flat : Flat) 
   let isArray (name : String) := arrayed.contains name ||
     shapes.definitions[name]?.any fun rhs => opName rhs == some "faq" && hasContent rhs "output_idx"
   checkObservedCycles isArray observed equations
-  let algebraic := states.filter (fun var => !derivativeNames.contains var.name && !isObserved var)
-  let brownian := parameters.filter (fun var => (updateRules var.declaration).any
-    (fun rule => updateKind rule == some "wiener"))
-  let discrete := parameters.filter (fun var => !((updateRules var.declaration).isEmpty) &&
-    !((Variable.keys brownian).contains var.name))
+  let algebraic := states.filter (defined.isAlgebraic ·.name)
   let loaders ← parameters.mapM (loaderFields document)
-  let kind := if !brownian.isEmpty then "sde" else if derivativeNames.isEmpty then "nonlinear" else "ode"
   let references_ (kind : String) := Json.arr (flat.opaqueReferences.filterMap fun (other, name) =>
     if other == kind then some (.str name) else none)
   let metadata := Json.obj [("source_systems", .arr (roots.map Json.str)),
@@ -211,8 +260,8 @@ def encode (document : Json) (roots reactionOwners : List String) (flat : Flat) 
     else if reactionOwners.contains var.owner then "species" else "state"
   return .obj ([("independent_variables", .arr (independentVariables equations |>.map .str)), ("state_variables", mapOf states),
     ("parameters", mapOf parameters), ("observed_variables", mapOf observed),
-    ("algebraic_variables", mapOf algebraic), ("brownian_parameters", mapOf brownian),
-    ("discrete_parameters", mapOf discrete), ("equations", .arr (equations.map Equation.encode)),
+    ("algebraic_variables", mapOf algebraic), ("brownian_parameters", mapOf (parameters.filter isBrownian)),
+    ("discrete_parameters", mapOf (parameters.filter isDiscrete)), ("equations", .arr (equations.map Equation.encode)),
     ("continuous_events", .arr (flat.events.continuous.map Prod.snd)), ("discrete_events", .arr (flat.events.discrete.map Prod.snd)),
     ("domain", (get document "domain").getD .null), ("metadata", metadata),
     ("index_sets", .obj (indexSets ++ lift.synthetic)), ("template_registry", .obj []),
@@ -220,7 +269,7 @@ def encode (document : Json) (roots reactionOwners : List String) (flat : Flat) 
     ("loader_fields", .arr loaders.flatten), ("lifted_shapes", .obj (states.filterMap fun var =>
       grids[var.name]?.map fun grid => (var.name, lift.sizes indexSets grid))),
     ("initialization_equations", .arr (initialization.map Equation.encode)),
-    ("system_kind", .str kind)] ++
+    ("system_kind", .str (systemKind parameters defined))] ++
       if flat.guesses.isEmpty then [] else [("guesses", .obj flat.guesses)])
 
 end Esm.Flattening
