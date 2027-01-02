@@ -914,8 +914,9 @@ impl SegmentStore {
         SegmentStore {
             ranges,
             param_epoch: 0,
-            kept: Vec::new(),
-            spare: Vec::new(),
+            // An entry is in one of the two, so neither ever grows.
+            kept: Vec::with_capacity(KEPT_SEGMENTS),
+            spare: Vec::with_capacity(KEPT_SEGMENTS),
         }
     }
 

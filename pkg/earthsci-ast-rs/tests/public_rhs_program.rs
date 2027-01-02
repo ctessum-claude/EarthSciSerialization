@@ -741,6 +741,68 @@ fn no_step_after_the_first_allocates() {
     }
 }
 
+/// As [`no_step_after_the_first_allocates`], for lanes. Between the runs of a
+/// step the parameters, the forcing set or both change. What the lanes keep
+/// for the other set is first dropped at the start of the second step.
+#[test]
+fn no_step_of_lanes_after_the_first_allocates() {
+    let mut doc = forced_1d(8);
+    let model = &mut doc["models"]["M"];
+    model["variables"]["G"] = json!({"type": "unknown", "units": "1", "shape": ["x"]});
+    let equations = model["equations"].as_array_mut().unwrap();
+    let rhs = equations[0]["rhs"]["expr"]["args"].as_array_mut().unwrap();
+    // In place of the differences along `x`: a lane reads its own cell.
+    rhs[0] = idx1("G", json!("i"));
+    // Over the whole axis, so it is computed once for all lanes.
+    equations.push(json!({"lhs": "G", "rhs": {
+        "op": "faq", "args": [], "output_idx": ["i"], "ranges": {"i": {"from": "x"}},
+        "expr": {"op": "faq", "args": [], "output_idx": [], "ranges": {"m": {"from": "x"}},
+            "expr": {"op": "*", "args": ["decay", idx1("F", json!("m")), "i"]}}}}));
+    let prog = program(&doc, Compiler::Native);
+    let f = slot(&prog, "F");
+    let decay = (prog.parameters().iter())
+        .position(|s| s.name.ends_with("decay"))
+        .expect("decay");
+    let ps: Vec<Vec<f64>> = [0.25, 0.5, 0.75]
+        .into_iter()
+        .map(|v| {
+            let mut p = prog.parameter_vector(&HashMap::new()).expect("defaults");
+            p[decay] = v;
+            p
+        })
+        .collect();
+    let sets = [1.0, 2.0].map(|v| {
+        let base = prog.default_forcing();
+        base.replace(f, Arc::from([v; 8])).expect("replace")
+    });
+    let kind = earthsci_ast::LaneKind::Cells {
+        sets: vec!["x".to_string()],
+    };
+    let lanes = prog.lanes(kind, 2).expect("lanes");
+    let (cells, u) = ([2, 7], vec![1.25; prog.n_states()]);
+    let runs = [(0, 0), (1, 1), (2, 1), (2, 0)];
+    let want = runs.map(|(p, f)| {
+        let du = eval(&prog, &u, &ps[p], 0.0, &sets[f]);
+        cells.map(|c: i32| du[c as usize - 1].to_bits())
+    });
+    let lay = lanes.layout();
+    let (at, aux) = (vec![1.25; lay.u_len], vec![1.25; lay.aux_len]);
+    let (mut du, mut ws) = (vec![0.0; lay.u_len], lanes.new_workspace());
+    for step in 0..4 {
+        let before = allocs();
+        for (&(p, f), want) in runs.iter().zip(&want) {
+            lanes
+                .eval_into(
+                    &at, &aux, &ps[p], 0.0, &sets[f], &cells, 2, &mut du, &mut ws,
+                )
+                .expect("eval");
+            assert!(du.iter().zip(want).all(|(a, b)| a.to_bits() == *b));
+        }
+        let n = allocs() - before;
+        assert!(step == 0 || n == 0, "step {step} made {n} allocations");
+    }
+}
+
 /// As [`no_step_after_the_first_allocates`], for a program whose changed
 /// inputs vary more than the last few choices of what to run again can hold:
 /// every set of five parameters changes in turn.
