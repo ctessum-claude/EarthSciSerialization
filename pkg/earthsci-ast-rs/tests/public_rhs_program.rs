@@ -66,6 +66,7 @@ const _: () = {
     shared::<ForcingSet>();
     sendable::<RhsWorkspace>();
     sendable::<earthsci_ast::LaneInputs>();
+    sendable::<earthsci_ast::LaneState>();
 };
 
 /// Resolves only when `T` is not `Sync`: with a `Sync` `T` both impls apply
@@ -593,9 +594,27 @@ fn a_fault_is_returned_on_its_own_thread_only() {
 // Allocation (RFC test 7).
 // ---------------------------------------------------------------------------
 
+/// [`forced_2d`] with a term that differs by `j`, so that rows over `x` run
+/// lists of their own (the `decided_select` pass).
+fn cases_2d(nx: i64, ny: i64) -> serde_json::Value {
+    let mut doc = forced_2d(nx, ny);
+    let args = &mut doc["models"]["M"]["equations"][0]["rhs"]["expr"]["args"];
+    let u = json!({"op": "index", "args": ["u", "i", "j"]});
+    let case = |j: i64, then: serde_json::Value, other: serde_json::Value| json!({"op": "ifelse", "args": [{"op": "==", "args": ["j", j]}, then, other]});
+    let root = json!({"op": "sqrt", "args": [u]});
+    let ratio = json!({"op": "/", "args": ["k", u]});
+    let square = json!({"op": "*", "args": [u, u]});
+    let cases = case(1, root, case(2, ratio, case(3, square, json!(0.5))));
+    args.as_array_mut().unwrap().push(cases);
+    doc
+}
+
 #[test]
 fn a_warm_call_allocates_nothing() {
-    for doc in [forced_1d(64), forced_2d(8, 8)] {
+    let rows = problem(&cases_2d(64, 6), Compiler::Native, false);
+    let lists = rows.compiler_report().pass("decided_select").unwrap();
+    assert!(lists.fired > 0);
+    for doc in [forced_1d(64), forced_2d(8, 8), cases_2d(64, 6)] {
         let prog = program(&doc, Compiler::Native);
         let sets = three_sets(
             &prog,
@@ -629,6 +648,417 @@ fn a_warm_call_allocates_nothing() {
         }
         assert_eq!(allocs() - before, 0, "a warm call allocated");
     }
+}
+
+/// [`forced_1d`] with `a`, `b` and `c` added to its tendency. Calls give all
+/// three, each through another call: `a` reads a parameter, `b` reads `a`, and
+/// `c` reads the forcing value `s`. So the calls of `a` and `b` are in the
+/// CONST section and that of `c` in the SEGMENT section.
+fn called_while_priming(n: i64) -> serde_json::Value {
+    let apply = |name: &str, x: serde_json::Value| json!({"op": "apply_operator", "args": [], "name": name, "bindings": {"x": x}});
+    // Small values, as `b` looks up the sum of two of them.
+    let table: Vec<i64> = (0..32).map(|k| k % 7 + 1).collect();
+    let mut doc = forced_1d(n);
+    let model = &mut doc["models"]["M"];
+    model["operators"] = json!({
+        "lookup": {"params": ["x"], "body":
+            idx1_of(json!({"op": "const", "args": [], "value": table}), json!("x"))},
+        "twice": {"params": ["x"], "body": {"op": "+", "args": [
+            apply("lookup", json!("x")), apply("lookup", json!({"op": "+", "args": ["x", 1]}))]}}
+    });
+    model["variables"]["k"] = json!({"type": "parameter", "units": "1", "default": 3.0});
+    model["variables"]["a"] = json!({"type": "unknown", "units": "1"});
+    model["variables"]["b"] = json!({"type": "unknown", "units": "1"});
+    model["variables"]["c"] = json!({"type": "unknown", "units": "1"});
+    let equations = model["equations"].as_array_mut().unwrap();
+    let rhs = equations[0]["rhs"]["expr"]["args"].as_array_mut().unwrap();
+    rhs.extend([json!("a"), json!("b"), json!("c")]);
+    equations.push(json!({"lhs": "a", "rhs": apply("twice", json!("k"))}));
+    equations.push(json!({"lhs": "b", "rhs": apply("twice", json!("a"))}));
+    equations.push(json!({"lhs": "c", "rhs": apply("twice", json!("s"))}));
+    doc
+}
+
+fn idx1_of(source: serde_json::Value, e: serde_json::Value) -> serde_json::Value {
+    json!({"op": "index", "args": [source, e]})
+}
+
+/// No step after the first allocates. A step here is eight runs, between which
+/// the parameters, the forcing or both change. Other parameters run the CONST
+/// section again and another forcing set the SEGMENT section, each with the
+/// calls in it, and every result has the bits of a fresh workspace. (Within
+/// the first step, the second run decodes the program's instructions into a
+/// stream, and the first change of each kind chooses what to run again.)
+#[test]
+fn no_step_after_the_first_allocates() {
+    let prog = program(&called_while_priming(16), Compiler::Native);
+    let k = (prog.parameters().iter())
+        .position(|s| s.name.ends_with(".k") || s.name == "k")
+        .expect("k");
+    let base = prog.parameter_vector(&HashMap::new()).expect("defaults");
+    let ps: Vec<Vec<f64>> = (1..=3)
+        .map(|v| {
+            let mut p = base.clone();
+            p[k] = f64::from(v);
+            p
+        })
+        .collect();
+    let s = slot(&prog, "s");
+    let sets: Vec<ForcingSet> = (4..=6)
+        .map(|v| {
+            let buf: Arc<[f64]> = Arc::from([f64::from(v)]);
+            prog.default_forcing().replace(s, buf).expect("replace")
+        })
+        .collect();
+    let u = vec![1.25; prog.n_states()];
+    let runs = [
+        (0, 0),
+        (1, 0),
+        (1, 1),
+        (2, 2),
+        (2, 0),
+        (0, 1),
+        (1, 2),
+        (1, 0),
+    ];
+    let want: Vec<Vec<f64>> = runs
+        .iter()
+        .map(|&(p, f)| eval(&prog, &u, &ps[p], 0.0, &sets[f]))
+        .collect();
+    assert_ne!(bits(&want[0]), bits(&want[1]), "`k` is read");
+    assert_ne!(bits(&want[1]), bits(&want[2]), "`s` is read");
+    let mut du = vec![0.0; prog.n_states()];
+    let mut ws = prog.new_workspace();
+    for step in 0..4 {
+        let before = allocs();
+        for (&(p, f), want) in runs.iter().zip(&want) {
+            prog.eval_into(&u, &[], &ps[p], 0.0, &sets[f], &mut du, &mut ws)
+                .expect("eval");
+            assert!(du.iter().zip(want).all(|(a, b)| a.to_bits() == b.to_bits()));
+        }
+        let n = allocs() - before;
+        assert!(step == 0 || n == 0, "step {step} made {n} allocations");
+    }
+}
+
+/// As [`no_step_after_the_first_allocates`], for a program whose changed
+/// inputs vary more than the last few choices of what to run again can hold:
+/// every set of five parameters changes in turn.
+#[test]
+fn choosing_what_to_run_again_allocates_nothing() {
+    let mut doc = called_while_priming(16);
+    let model = &mut doc["models"]["M"];
+    for j in 0..4 {
+        let (k, d) = (format!("k{j}"), format!("d{j}"));
+        model["variables"][&k] = json!({"type": "parameter", "units": "1", "default": 3.0});
+        model["variables"][&d] = json!({"type": "unknown", "units": "1"});
+        let call =
+            json!({"op": "apply_operator", "args": [], "name": "twice", "bindings": {"x": k}});
+        let equations = model["equations"].as_array_mut().unwrap();
+        equations.push(json!({"lhs": d, "rhs": call}));
+        let rhs = equations[0]["rhs"]["expr"]["args"].as_array_mut().unwrap();
+        rhs.push(json!(d));
+    }
+    let prog = program(&doc, Compiler::Native);
+    let at: Vec<usize> = (prog.parameters().iter().enumerate())
+        .filter(|(_, s)| {
+            s.name.rsplit('.').next().unwrap().starts_with('k') && !s.name.ends_with("kappa")
+        })
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(at.len(), 5);
+    let fs = prog.default_forcing();
+    let u = vec![1.25; prog.n_states()];
+    let mut p = prog.parameter_vector(&HashMap::new()).expect("defaults");
+    let mut du = vec![0.0; prog.n_states()];
+    let mut ws = prog.new_workspace();
+    for step in 0..4 {
+        let mut made = 0;
+        for set in 1..32_u32 {
+            for (j, &i) in at.iter().enumerate() {
+                if set >> j & 1 == 1 {
+                    // Each parameter goes between 2 and 3.
+                    p[i] = 5.0 - p[i];
+                }
+            }
+            let before = allocs();
+            prog.eval_into(&u, &[], &p, 0.0, &fs, &mut du, &mut ws)
+                .expect("eval");
+            made += allocs() - before;
+            assert_eq!(bits(&du), bits(&eval(&prog, &u, &p, 0.0, &fs)));
+        }
+        assert!(
+            step == 0 || made == 0,
+            "step {step} made {made} allocations"
+        );
+    }
+}
+
+/// A read outside a constant table in cells a condition leaves out: no fault,
+/// and the search that finds so allocates nothing.
+#[test]
+fn a_search_for_an_out_of_range_read_allocates_nothing() {
+    let mut doc = forced_1d(16);
+    let rhs = doc["models"]["M"]["equations"][0]["rhs"]["expr"]["args"]
+        .as_array_mut()
+        .unwrap();
+    let table = json!({"op": "const", "args": [], "value": (0..20).collect::<Vec<_>>()});
+    rhs.push(json!({"op": "ifelse", "args": [
+        {"op": "<", "args": [idx1("u", json!("i")), 100.0]}, 0.5,
+        idx1_of(table, json!({"op": "+", "args": ["i", 8]}))]}));
+    let prog = program(&doc, Compiler::Native);
+    let fs = prog.default_forcing();
+    let p = prog.parameter_vector(&HashMap::new()).expect("defaults");
+    let mut u = vec![1.25; prog.n_states()];
+    let mut du = vec![0.0; prog.n_states()];
+    let mut ws = prog.new_workspace();
+    for step in 0..4 {
+        let before = allocs();
+        for k in 0..4 {
+            prog.eval_into(&u, &[], &p, f64::from(k), &fs, &mut du, &mut ws)
+                .expect("no cell reads the table");
+        }
+        let n = allocs() - before;
+        assert!(step == 0 || n == 0, "step {step} made {n} allocations");
+    }
+    u[15] = 200.0;
+    prog.eval_into(&u, &[], &p, 0.0, &fs, &mut du, &mut ws)
+        .expect_err("the last cell reads position 24 of 20");
+}
+
+/// Reads over five axes and more: a smaller array spread over the box, a slice
+/// of the state itself, and neighbours along the two innermost axes, which
+/// leave the box at its end; and a sum over the axes on both sides of two
+/// others. With up to eight axes no call after the first two allocates. With
+/// nine a call may, and the values are still the interpreter's.
+#[test]
+fn a_read_over_many_axes_allocates_nothing() {
+    for n_axes in [5, 6, 8, 9] {
+        let axes = &["x", "y", "z", "a", "b", "c", "d", "e", "f"][9 - n_axes..];
+        let sizes = &[2, 2, 2, 2, 3, 2, 3, 5, 4][9 - n_axes..];
+        let ranges: serde_json::Map<String, serde_json::Value> = (axes.iter().zip(sizes))
+            .map(|(a, n)| (a.to_string(), json!([1, n])))
+            .collect();
+        let read = |name: &str, at: &[serde_json::Value]| {
+            let args: Vec<_> = std::iter::once(json!(name)).chain(at.to_vec()).collect();
+            json!({"op": "index", "args": args})
+        };
+        let here: Vec<serde_json::Value> = axes.iter().map(|a| json!(a)).collect();
+        let moved = |k: usize, to: serde_json::Value| {
+            let mut at = here.clone();
+            at[k] = to;
+            read("u", &at)
+        };
+        let next = |a: &str| json!({"op": "+", "args": [a, 1]});
+        // The last f would read past the table, so search the whole box
+        // for a cell whose guard admits the read.
+        let table = json!({"op": "const", "args": [], "value": [1, 2, 3]});
+        let terms = json!([
+            {"op": "ifelse", "args": [
+                {"op": "<", "args": [read("u", &here), 100.0]}, 0.5,
+                idx1_of(table, json!("f"))]},
+            {"op": "*", "args": [read("v", &[json!("b"), json!("e")]), read("u", &here)]},
+            {"op": "*", "args": [read("v", &[json!("d"), json!("e")]), 0.5]},
+            moved(n_axes - 1, next("f")),
+            moved(n_axes - 2, next("e")),
+            moved(n_axes - 1, json!(2))
+        ]);
+        // Over every axis but `d` and `e`, which lie between the folded ones.
+        let folded: serde_json::Map<String, serde_json::Value> = (ranges.iter())
+            .filter(|(a, _)| !["d", "e"].contains(&a.as_str()))
+            .map(|(a, r)| (a.clone(), r.clone()))
+            .collect();
+        // A native sum is over a box of at most eight axes.
+        let total = if n_axes > 8 {
+            json!(1)
+        } else {
+            json!({"op": "faq", "args": [], "output_idx": [], "ranges": folded,
+                "expr": read("u", &here)})
+        };
+        let doc = json!({
+            "esm": "2.0.0",
+            "metadata": {"name": "many_axes"},
+            "models": {"M": {
+                "variables": {
+                    "u": {"type": "unknown", "units": "1", "default": 1.0, "shape": axes},
+                    "v": {"type": "unknown", "units": "1", "default": 1.0, "shape": ["d", "e"]}
+                },
+                "equations": [
+                    {"lhs": {"op": "faq", "args": [], "output_idx": axes, "ranges": ranges,
+                        "expr": {"op": "D", "args": [read("u", &here)], "wrt": "t"}},
+                     "rhs": {"op": "faq", "args": [], "output_idx": axes, "ranges": ranges,
+                        "expr": {"op": "+", "args": terms}}},
+                    {"lhs": {"op": "faq", "args": [], "output_idx": ["d", "e"],
+                        "ranges": {"d": [1, 3], "e": [1, 5]},
+                        "expr": {"op": "D", "args": [read("v", &[json!("d"), json!("e")])],
+                            "wrt": "t"}},
+                     "rhs": {"op": "faq", "args": [], "output_idx": ["d", "e"],
+                        "ranges": {"d": [1, 3], "e": [1, 5]},
+                        "expr": total}}
+                ]
+            }}
+        });
+        let prog = program(&doc, Compiler::Native);
+        let fs = prog.default_forcing();
+        let u: Vec<f64> = (0..prog.n_states())
+            .map(|k| 1.0 + 0.01 * k as f64)
+            .collect();
+        let want = eval(&prog, &u, &[], 0.0, &fs);
+        let oracle = program(&doc, Compiler::Interpreter);
+        let plain = eval(&oracle, &u, &[], 0.0, &oracle.default_forcing());
+        for (k, (x, y)) in want.iter().zip(&plain).enumerate() {
+            assert!(
+                (x - y).abs() <= 1e-12 * y.abs(),
+                "{n_axes} axes, state {k}: {x} against {y}"
+            );
+        }
+        let mut du = vec![0.0; prog.n_states()];
+        let mut ws = prog.new_workspace();
+        for call in 0..6 {
+            let before = allocs();
+            prog.eval_into(&u, &[], &[], 0.0, &fs, &mut du, &mut ws)
+                .expect("eval");
+            let n = allocs() - before;
+            assert_eq!(bits(&du), bits(&want));
+            assert!(
+                call < 2 || n == 0 || n_axes > 8,
+                "{n_axes} axes: call {call} made {n} allocations"
+            );
+        }
+    }
+}
+
+/// Several slots filled at once: the set a chain of `replace` makes.
+#[test]
+fn replace_slots_equals_a_chain_of_replace() {
+    let prog = program(&forced_1d(4), Compiler::Native);
+    let (f, s) = (slot(&prog, "F"), slot(&prog, "s"));
+    let base = prog.default_forcing();
+    let (a, b): (Arc<[f64]>, Arc<[f64]>) = (Arc::from([1.0, 2.0, 3.0, 4.0]), Arc::from([5.0]));
+    let one = base
+        .replace_slots([(f, a.clone()), (s, b.clone())])
+        .unwrap();
+    let chain = base.replace(f, a.clone()).unwrap().replace(s, b).unwrap();
+    for k in 0..prog.forcing_slots().len() {
+        assert_eq!(bits(one.buffer(k)), bits(chain.buffer(k)));
+    }
+    assert_ne!(one.epoch(), base.epoch());
+    assert!(
+        base.replace_slots([(f, a), (99, Arc::from([0.0]))])
+            .is_err()
+    );
+}
+
+/// Steps after the first that refill one set with shared buffers allocate
+/// nothing, and every call has the bits of a set made with `replace_slots`.
+#[test]
+fn a_step_that_refills_its_set_allocates_nothing() {
+    let prog = program(&called_while_priming(16), Compiler::Native);
+    let (f, s) = (slot(&prog, "F"), slot(&prog, "s"));
+    let p = prog.parameter_vector(&HashMap::new()).expect("defaults");
+    let u = vec![1.25; prog.n_states()];
+    let given: Vec<[(usize, Arc<[f64]>); 2]> = (0..4)
+        .map(|k| {
+            let k = f64::from(k);
+            let a = (0..16).map(|i| k + 0.5 * f64::from(i)).collect();
+            [(f, a), (s, Arc::from([k + 1.0]))]
+        })
+        .collect();
+    let new_set = |bufs: &[(usize, Arc<[f64]>); 2]| {
+        (prog.default_forcing())
+            .replace_slots(bufs.iter().cloned())
+            .expect("new")
+    };
+    let want: Vec<Vec<f64>> = (given.iter())
+        .map(|g| eval(&prog, &u, &p, 0.0, &new_set(g)))
+        .collect();
+    assert_ne!(bits(&want[0]), bits(&want[1]), "the arrays are read");
+    let mut set = new_set(&given[0]);
+    let mut du = vec![0.0; prog.n_states()];
+    let mut ws = prog.new_workspace();
+    for step in 0..4 {
+        let before = allocs();
+        for (bufs, want) in given.iter().zip(&want) {
+            let epoch = set.epoch();
+            set.refill(bufs).expect("one owner");
+            assert_ne!(set.epoch(), epoch);
+            prog.eval_into(&u, &[], &p, 0.0, &set, &mut du, &mut ws)
+                .expect("eval");
+            assert!(du.iter().zip(want).all(|(a, b)| a.to_bits() == b.to_bits()));
+        }
+        let n = allocs() - before;
+        assert!(step == 0 || n == 0, "step {step} made {n} allocations");
+    }
+}
+
+#[test]
+fn refill_installs_updates_from_a_stateful_producer() {
+    let prog = program(&forced_1d(4), Compiler::Native);
+    let s = slot(&prog, "s");
+    let mut set = prog.default_forcing().replace(s, Arc::from([1.0])).unwrap();
+    let queue = std::cell::RefCell::new(std::collections::VecDeque::from([(s, Arc::from([3.0]))]));
+    let updates: Vec<_> = std::iter::from_fn(|| queue.borrow_mut().pop_front()).collect();
+    let before = allocs();
+    set.refill(&updates).unwrap();
+    assert_eq!(allocs(), before);
+    assert_eq!(set.buffer(s), [3.0]);
+}
+
+#[test]
+fn binary32_refresh_shares_only_already_rounded_buffers() {
+    let mut doc = forced_1d(4);
+    doc["domain"] = json!({"element_type": "Float32"});
+    let prog = program(&doc, Compiler::Native);
+    let f = slot(&prog, "F");
+    let mut set = prog
+        .default_forcing()
+        .replace(f, Arc::from([0.0; 4]))
+        .unwrap();
+    for value in [0.5, 0.1] {
+        let buf: Arc<[f64]> = Arc::from([value; 4]);
+        let rounded = f64::from(value as f32);
+        let other = set.replace_slots([(f, buf.clone())]).unwrap();
+        set.refill(&[(f, buf.clone())]).unwrap();
+        for holder in [&set, &other] {
+            assert_eq!(holder.buffer(f), [rounded; 4]);
+            assert_eq!(std::ptr::eq(holder.buffer(f), &buf[..]), value == rounded);
+        }
+        assert_eq!(&buf[..], &[value; 4]);
+    }
+}
+
+/// A set with a clone and buffers that do not fit are refused, and the set is
+/// as it was. A buffer that other sets hold is taken, not copied.
+#[test]
+fn a_refused_refill_changes_nothing() {
+    let prog = program(&forced_1d(4), Compiler::Native);
+    let (f, s) = (slot(&prog, "F"), slot(&prog, "s"));
+    let buf = |v: &[f64]| -> Arc<[f64]> { Arc::from(v) };
+    let mut set = prog
+        .default_forcing()
+        .replace_slots([(f, buf(&[1.0, 2.0, 3.0, 4.0])), (s, buf(&[5.0]))])
+        .unwrap();
+    let (epoch, new) = (set.epoch(), buf(&[9.0; 4]));
+    let refused = |set: &mut ForcingSet, bufs: &[(usize, Arc<[f64]>)], why: Option<RhsError>| {
+        let got = set.refill(bufs).unwrap_err();
+        assert!(why.is_none_or(|w| w == got), "{got}");
+        assert_eq!(set.epoch(), epoch);
+        assert_eq!(set.buffer(f), [1.0, 2.0, 3.0, 4.0]);
+        assert_eq!(set.buffer(s), [5.0]);
+    };
+    let slots = prog.forcing_slots().len();
+    let out = RhsError::SlotIndex { slot: 99, slots };
+    refused(&mut set, &[(f, new.clone()), (99, new.clone())], Some(out));
+    refused(&mut set, &[(f, new.clone()), (s, new.clone())], None);
+    let clone = set.clone();
+    refused(&mut set, &[(f, new.clone())], Some(RhsError::ForcingShared));
+    drop(clone);
+    let other = prog.default_forcing().replace(f, new.clone()).unwrap();
+    set.refill(&[(f, new.clone())]).expect("one owner again");
+    for holder in [&set, &other] {
+        assert!(std::ptr::eq(holder.buffer(f), &new[..]), "not a copy");
+    }
+    assert_eq!(set.buffer(s), [5.0]);
 }
 
 /// A threaded workspace (API_SPEC §5.8, "No internal threads", the
@@ -983,6 +1413,108 @@ fn caller_arrays_are_run_time_slots_on_request() {
     }
 }
 
+/// `D(u[i]) = if t > 0.5 then u[i] (w[i] + u[i]) else w[i] - k u[i]`; with
+/// `called`, the right-hand side is the body of an operator.
+fn branched(n: i64, called: bool) -> serde_json::Value {
+    let mut doc = weighted(n);
+    let body = |t: &str, u: serde_json::Value, w: serde_json::Value| {
+        json!({"op": "ifelse", "args": [
+            {"op": ">", "args": [t, 0.5]},
+            {"op": "*", "args": [u, {"op": "+", "args": [w, u]}]},
+            {"op": "-", "args": [w, {"op": "*", "args": ["k", u]}]}
+        ]})
+    };
+    let (u, w) = (idx1("u", json!("i")), idx1("w", json!("i")));
+    let rhs = if called {
+        let mut def = body("at", json!("x"), json!("y"));
+        def["args"][2]["args"][1]["args"][0] = json!(1.0);
+        doc["esm"] = json!("2.4.0");
+        doc["models"]["M"]["operators"] =
+            json!({"branched": {"params": ["at", "x", "y"], "body": def}});
+        json!({"op": "apply_operator", "args": [], "name": "branched",
+               "bindings": {"at": "t", "x": u, "y": w}})
+    } else {
+        body("t", u, w)
+    };
+    doc["models"]["M"]["equations"][0]["rhs"]["expr"] = rhs;
+    doc
+}
+
+/// The first call decodes the whole program, the branches it does not take
+/// too: a later call that takes another branch allocates nothing either.
+#[test]
+fn a_branch_first_taken_later_allocates_nothing() {
+    for called in [false, true] {
+        let prog = program(&branched(12, called), Compiler::Native);
+        let p = prog.parameter_vector(&HashMap::new()).expect("defaults");
+        let fs = prog.default_forcing();
+        let u: Vec<f64> = (0..12).map(|i| 1.0 + 0.5 * f64::from(i)).collect();
+        // The value of row `i`, as the document writes it.
+        let want = |i: usize, t: f64| {
+            let (w, u) = (0.5 + 0.125 * (i + 1) as f64, u[i]);
+            if t > 0.5 { u * (w + u) } else { w - u }
+        };
+        let check = |kind: &str,
+                     rows: &[(usize, usize)],
+                     len: usize,
+                     eval: &mut dyn FnMut(f64, &mut [f64])| {
+            let mut du = vec![f64::NAN; len];
+            for (k, t) in [0.0, 1.0, 0.0].into_iter().enumerate() {
+                let before = allocs();
+                eval(t, &mut du);
+                if k > 0 {
+                    assert_eq!(allocs() - before, 0, "{kind}, called {called}, call {k}");
+                }
+                for &(at, i) in rows {
+                    assert_eq!(du[at], want(i, t), "{kind}, called {called}, call {k}");
+                }
+            }
+        };
+
+        let mut ws = prog.new_workspace();
+        let rows: Vec<_> = (0..12).map(|i| (i, i)).collect();
+        check("whole domain", &rows, 12, &mut |t, du| {
+            prog.eval_into(&u, &[], &p, t, &fs, du, &mut ws)
+                .expect("eval");
+        });
+
+        let dec = Decomposition {
+            axes: vec![AxisCut {
+                index_set: "x".to_string(),
+                period: None,
+            }],
+            faces: Vec::new(),
+        };
+        let owned = vec![("x".to_string(), 3..=8)];
+        let bx = TileBox {
+            storage: owned.clone(),
+            owned,
+        };
+        let op = prog.select(&RhsSelection::default()).expect("select");
+        let tile = op.tile(&dec, &bx).expect("tile");
+        let mut ws = tile.new_workspace();
+        let rows: Vec<_> = (0..6).map(|i| (i, i + 2)).collect();
+        check("tile", &rows, 6, &mut |t, du| {
+            tile.eval_into(&u[2..8], &[], &p, t, &fs, du, &mut ws)
+                .expect("eval");
+        });
+
+        let sets = vec!["x".to_string()];
+        let lanes = prog
+            .lanes(earthsci_ast::LaneKind::Cells { sets }, 4)
+            .expect("lanes");
+        let cells = [2, 5, 1, 12];
+        let at: Vec<f64> = cells.iter().map(|&c: &i32| u[c as usize - 1]).collect();
+        let mut ws = lanes.new_workspace();
+        let rows: Vec<_> = (0..4).map(|l| (l, cells[l] as usize - 1)).collect();
+        check("lanes", &rows, lanes.layout().u_len, &mut |t, du| {
+            lanes
+                .eval_into(&at, &[], &p, t, &fs, &cells, 4, du, &mut ws)
+                .expect("eval");
+        });
+    }
+}
+
 /// Each argument that does not belong to the program says what is wrong.
 #[test]
 fn mismatches_name_what_is_wrong() {
@@ -1094,6 +1626,85 @@ fn a_failed_gather_cannot_be_evaluated() {
         lanes.gather_lane_inputs(&mut inputs, &p[1..], 0.0, &fs, &cells, 2),
         Err(RhsError::Shape { what: "p", .. })
     ));
+}
+
+/// A lane state is the program's own, is refused until every block the program
+/// reads was written, and then keeps what it holds between the calls of any
+/// state on the same workspace, without an allocation.
+#[test]
+fn a_lane_state_is_read_in_place_and_keeps_what_is_not_written_again() {
+    // `D(u[i]) = k u[i] + w[i]`, each lane with its own `k`, in `aux`.
+    let mut doc = weighted(6);
+    doc["models"]["M"]["equations"][0]["rhs"]["expr"] = json!({"op": "+", "args": [
+        {"op": "*", "args": ["k", idx1("u", json!("i"))]}, idx1("w", json!("i"))]});
+    let prog = program(&doc, Compiler::Native);
+    let names: Vec<String> = prog.parameters().iter().map(|s| s.name.clone()).collect();
+    let k = names.iter().find(|n| n.ends_with(".k")).unwrap().clone();
+    let cells_of_x = || earthsci_ast::LaneKind::Cells {
+        sets: vec!["x".to_string()],
+    };
+    let lanes = prog
+        .lanes_with_scalars(cells_of_x(), 4, &[], std::slice::from_ref(&k))
+        .expect("lanes");
+    let p = prog.parameter_vector(&HashMap::new()).expect("defaults");
+    let fs = prog.default_forcing();
+    let cells = [2, 5, 1, 6];
+    let t = [0.0; 4];
+    let mut ws = lanes.new_workspace();
+    let copied = |u: &[f64], aux: &[f64], ws: &mut _| {
+        let mut du = [f64::NAN; 4];
+        lanes
+            .eval_into(u, aux, &p, 0.0, &fs, &cells, 4, &mut du, ws)
+            .expect("a copying call");
+        du.map(f64::to_bits)
+    };
+    let in_place = |state: &mut earthsci_ast::LaneState, ws: &mut _| {
+        let mut du = [f64::NAN; 4];
+        lanes
+            .eval_state_into(state, &p, &t, &fs, &cells, 4, &mut du, ws)
+            .map(|()| du.map(f64::to_bits))
+    };
+
+    let mut one = lanes.lane_state().expect("a state");
+    assert!(one.values_mut().is_none());
+    one.block_mut(0).copy_from_slice(&[1.0, 2.0, 3.0, 4.0]);
+    assert_eq!(
+        in_place(&mut one, &mut ws),
+        Err(RhsError::UnwrittenState { variable: k }),
+        "the block of `aux` was not written"
+    );
+    one.block_mut(1).copy_from_slice(&[0.5, 0.25, 0.75, 1.5]);
+    let mut two = lanes.lane_state().expect("a state");
+    two.block_mut(0).copy_from_slice(&[9.0, 8.0, 7.0, 6.0]);
+    two.block_mut(1).copy_from_slice(&[2.0; 4]);
+
+    let other = prog.lanes(cells_of_x(), 4).expect("another program");
+    assert_eq!(
+        in_place(&mut other.lane_state().expect("a state"), &mut ws),
+        Err(RhsError::ForeignProgram { what: "lane state" })
+    );
+
+    let (mut u, aux) = ([1.0, 2.0, 3.0, 4.0], [0.5, 0.25, 0.75, 1.5]);
+    for round in 0..4 {
+        // One element changes; the others are never written again.
+        u[round] = 10.0 + round as f64;
+        let want = copied(&u, &aux, &mut ws);
+        let want_two = copied(&[9.0, 8.0, 7.0, 6.0], &[2.0; 4], &mut ws);
+        let before = allocs();
+        one.values_mut().expect("written")[round] = u[round];
+        let got = (in_place(&mut one, &mut ws), in_place(&mut two, &mut ws));
+        let made = allocs() - before;
+        assert_eq!(got, (Ok(want), Ok(want_two)), "round {round}");
+        assert!(round == 0 || made == 0, "round {round}: {made} allocations");
+    }
+
+    // A call whose block was written in part gives NaN for the other lanes.
+    let mut part = lanes.lane_state().expect("a state");
+    part.block_mut(0)[0] = 1.0;
+    part.block_mut(1).copy_from_slice(&aux);
+    let du = in_place(&mut part, &mut ws).expect("an evaluation");
+    let nan = du.map(|x| f64::from_bits(x).is_nan());
+    assert_eq!(nan, [false, true, true, true]);
 }
 
 // ---------------------------------------------------------------------------

@@ -86,10 +86,12 @@ registry order within each backend's build. In Rust, the lowering passes
 (`value_numbering`, `count_fold`, `static_select`, `sparse_contraction`,
 `covered_regions`) run while the tape is lowered; the others run
 in `finish_program` in this order: `const_dedup`, `scan_reads`, `state_layout`,
-`sum_layout`, `sweep_layout`, `reroll`, `narrow`, `read_axes`, `shared_constants`, `prune`, `fuse`, `taken_branch`,
+`sum_layout`, `sweep_layout`, `reroll`, `narrow`, `read_axes`, `shared_constants`,
+`table_sum`, `prune`, `fuse`, `taken_branch`, `decided_select`,
 `call_batching`. This is the order the build already used; making them passes
 did not reorder anything. `shared_constants` (§4.6), `read_axes` and `sum_layout`
-were added later, as were `covered_regions` (§4.7) and `sweep_layout`.
+were added later, as were `covered_regions` (§4.7), `sweep_layout`, `table_sum`
+and `decided_select`.
 `taken_branch` (§4.2) was added later; it acts on each fused group as `fuse`
 finishes it. `kept_reach` (§4.3) runs after the slab is colored because it
 reads which values keep their storage across sections.
@@ -179,6 +181,7 @@ when it ran in any of them, with the firings summed.
 | `read_axes` | tape | new (EarthSciIntegrator#321); before it, arithmetic was computed over the whole box of its readers |
 | `prune` | tape | always on for a fused build |
 | `fuse` | tape | on for a fused build (`build_tape_layout(Some(cfg), …)`) |
+| `decided_select` | tape | new (EarthSciIntegrator#264); before it, every row of a group ran the operations of every case |
 | `call_batching` | tape | always on |
 | `taken_branch` | tape | new (§4.2), off by default |
 | `smaller_batches` | tape | new (EarthSciIntegrator#282); cell programs only |
@@ -187,6 +190,7 @@ when it ran in any of them, with the firings summed.
 | `sparse_contraction` | tape | new (§4.4) |
 | `covered_regions` | tape, xla | new (EarthSciIntegrator#533, §4.7); before it, every region of a `makearray` was lowered and written |
 | `shared_constants` | tape | new (§4.6); before it, every execution context copied each constant table into its own storage |
+| `table_sum` | tape | new (EarthSciIntegrator#264); before it, the table's reads were written over the whole box of the sum |
 
 `CompilerRewrites` is gone; `ProblemOptions.passes` replaces it.
 

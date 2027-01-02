@@ -1433,7 +1433,7 @@ here except where that section says otherwise.
 | forcing set | `forcing_set(x, bufs) -> ForcingSet` | `ForcingSet::new(&RhsProgram, Vec<Arc<[f64]>>) -> Result<ForcingSet, RhsError>` | `forcing_set(prog, bufs) -> ForcingSet` |
 | default forcing | `default_forcing_set(x) -> ForcingSet` | `RhsProgram::default_forcing(&self) -> ForcingSet` | `default_forcing_set(prog) -> ForcingSet` |
 | from a provider sample | `forcing_from_sample(sample, slot::ForcingSlot) -> Vector{Float64}`, `forcing_from_sample(sample, name; shape = nothing) -> Array{Float64}` | `forcing_from_sample(&ArrayD<f64>, &ForcingSlot) -> Result<Arc<[f64]>, ProviderError>` | `forcing_from_sample(sample, slot) -> ndarray` |
-| refresh | `replace_forcing(fs, slot, buf) -> ForcingSet` | `ForcingSet::replace(&self, slot: usize, Arc<[f64]>) -> Result<ForcingSet, RhsError>` | `replace_forcing(fs, slot, buf) -> ForcingSet` |
+| refresh | `replace_forcing(fs, slot, buf) -> ForcingSet` | `ForcingSet::replace(&self, slot: usize, Arc<[f64]>) -> Result<ForcingSet, RhsError>`; several slots at once: `ForcingSet::replace_slots(&self, impl IntoIterator<Item = (usize, Arc<[f64]>)>)`, with the same result type; in place: `ForcingSet::refill(&mut self, bufs: &[(usize, Arc<[f64]>)]) -> Result<(), RhsError>` gives this set the buffers, which other sets may share, and a new epoch, or returns `RhsError::ForcingShared` and changes nothing where the set has a clone | `replace_forcing(fs, slot, buf) -> ForcingSet` |
 | epoch | `forcing_epoch(fs) -> UInt64` | `ForcingSet::epoch(&self) -> u64` | `forcing_epoch(fs) -> int` |
 | evaluate | `rhs!(du, x, ws, u, aux, p, t, fs) -> du` | `eval_into(&self, u, aux, p, t, forcing: &ForcingSet, du, ws) -> Result<(), RhsError>` on `RhsProgram` and `TileProgram` | `prog(u, aux, p, t, fs) -> du`; a `TileProgram` also takes `origin=None` |
 | evaluate lanes | `rhs!(du, lanes, ws, u, aux, p, t, fs, cells, n)` | `LaneProgram::eval_into(&self, u, aux, p, t, forcing: &ForcingSet, cells, n, du, ws) -> Result<(), RhsError>` | `lanes(u, aux, p, t, fs, cells, active=None) -> du` |
@@ -1502,7 +1502,7 @@ derivative slices. With `f32`, it returns `StatePrecision` if any written state
 slot requires binary64. Auxiliary state, parameters and time use the existing
 `f64` interface and are read at model precision. A call sets the program's
 precision on the calling thread for the duration of the evaluation.
-`ForcingSet::new` and `replace` round each stored buffer to its slot's precision.
+`ForcingSet::new`, `replace`, `replace_slots` and `refill` round each stored buffer to its slot's precision.
 
 **Julia types.** `ForcingSet`, `ForcingSlot` (`name::String`,
 `shape::Vector{Int}`, `kind::Symbol`, `:forcing` or `:array_parameter`),
@@ -1792,11 +1792,16 @@ when every entry of it is, else binary64.
   set and keeps its epoch. A Julia Problem's own in-place `f!` keeps a
   separate epoch per build, which `notify_forcing_refresh!(prob)` moves; the
   `rhs!` path never reads it.
-- **Refresh is a swap.** `replace_forcing(fs, slot, buf)` / `replace` returns a
+- **Refresh.** `replace_forcing(fs, slot, buf)` / `replace` returns a
   NEW set with a new epoch, sharing every other buffer; the old set is
   unchanged and stays valid for whoever still holds it. `slot` is 0-based in
   Rust and Python and 1-based in Julia; a slot past the end is
-  `RhsError::SlotIndex` in Rust and a `SimulationError` in Python. There is no in-place refresh and no invalidation call.
+  `RhsError::SlotIndex` in Rust and a `SimulationError` in Python.
+  Rust also supports in-place refresh with `refill` on an exclusively owned
+  set. It validates the entire borrowed slice before installing buffers and
+  advancing the epoch. A live clone causes `RhsError::ForcingShared`. Any
+  error leaves the set unchanged. Only binary32 buffers that need rounding
+  require allocation. There is no invalidation call.
 - **Default.** `default_forcing_set(x)` / `default_forcing()` is the Problem's
   forcing when `rhs_program(prob)` ran: provider data, a caller's array, or the
   declared default broadcast over the slot's shape, and for an
@@ -2008,6 +2013,7 @@ magnitude of the variable".
 | shares of a total | `share_elements!(out, lanes, block, cells, n)`, `add_shares!(out, lanes, state, du, cells, n)` | `LaneProgram::share_elements(&self, &LaneBlock, cells, n, out: &mut [usize])`, `LaneProgram::add_shares(&self, state, du, cells, n, out: &mut [f64])`, each `-> Result<(), RhsError>` | — |
 | workspace, evaluate | see "The public right-hand side" above | see "The public right-hand side" above | see "The public right-hand side" above |
 | pre-gathered lane inputs | `lane_inputs(lanes, L)`, then as above | `LaneProgram::lane_inputs(&self) -> LaneInputs`, then as above | — |
+| lane state read in place | — | `LaneProgram::lane_state(&self) -> Result<LaneState, RhsError>`, then `eval_state_into` or `eval_gathered_state_into` | — |
 | decomposition | `Decomposition(; axes, faces)` | `Decomposition { axes: Vec<AxisCut>, faces: Vec<(String, String)> }`, `AxisCut { index_set: String, period: Option<i64> }` | `Decomposition(axes, faces={})` |
 | element reads | `element_reads(op)`, `reads_at_cells(reads, sets, cells)` | `RhsProgram::element_reads(&self)`, `ElementReads::at_cells` | `element_reads(op) -> ElementReads`, `reads_at_cells(reads, sets, cells) -> dict[str, CellElements]` |
 
@@ -2585,6 +2591,26 @@ keep their global 1-based values.
   suits columns whose inputs are new at every call. `lanes_with_inputs` suits
   columns that keep theirs over many calls, because it computes what depends on
   the inputs alone once for each column, ahead of the calls.
+- **A lane state read in place (Rust).** `LaneProgram::lane_state(&self) ->
+  Result<LaneState, RhsError>` gives a caller the memory a call's `u` and `aux`
+  are read from, and `eval_state_into(&self, &mut LaneState, p, ts, forcing:
+  &ForcingSet, cells, n, du, ws)` and `eval_gathered_state_into(&self, &mut
+  LaneState, &LaneInputs, p, ts, cells, n, du, ws)` evaluate without copying
+  them. The results are bitwise those of `eval_times_into` and
+  `eval_gathered_times_into` at the same values. `LaneState::block_mut(k)` lends
+  block `k` of the layout, those of `aux` after those of `u`, for writing. What a
+  caller does not write again stays as it was, whatever calls are made on that
+  workspace or on another, so a caller whose lanes change in a few elements
+  writes only these; writing all of them again gives the same results. A program
+  can have several states, and they can share a workspace. Each lane up to the
+  capacity is evaluated, so the lanes past `n` MUST hold values too. A call on a
+  state with a block that the program may read and that was never lent for
+  writing is `RhsError::UnwrittenState` with the block's name, and
+  `LaneState::values_mut`, all blocks at once, is `None` until then. An element
+  that was never written is NaN. A state serves only the program that made it
+  and that program's clones (`RhsError::ForeignProgram`). A program that
+  evaluates in `Float32` reads rounded values and has no state:
+  `RhsError::StatePrecision`.
 - **A time per lane.** A call may give one time per lane, `ts` (at least `n`
   and at most `L` entries, with Rust padding taking `ts[1]`): Rust
   `LaneProgram::eval_times_into` and `eval_gathered_times_into`, Julia `rhs!`

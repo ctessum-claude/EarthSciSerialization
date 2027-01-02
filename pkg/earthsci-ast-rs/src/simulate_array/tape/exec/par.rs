@@ -260,6 +260,11 @@ pub(super) fn instr_work(prog: &TapeProgram, ins: &Instr) -> usize {
         | Instr::DataGather { out, .. }
         | Instr::Scan { out, .. } => prog.tables.slots[*out as usize].elems(),
         Instr::Reduce { src_shape, .. } => src_shape.iter().product(),
+        Instr::TableSum { spec, .. } => {
+            let gather = prog.tables.table_sums[*spec as usize].gather;
+            let terms = &prog.tables.index_gathers[gather as usize].shape;
+            terms.iter().product()
+        }
         // Per element, a bisection of the window or a pass over it.
         Instr::Count { n, sorted, out, .. } => {
             let per = if *sorted && *n as usize > super::kernels::COUNT_SCAN_MAX {
@@ -574,7 +579,7 @@ pub(super) unsafe fn copy_strided_share(
     if a >= b {
         return;
     }
-    let mut part: DimU = shape.iter().copied().collect();
+    let mut part: CallDims = shape.iter().copied().collect();
     part[d] = b - a;
     unsafe {
         super::kernels::copy_strided(
@@ -688,7 +693,7 @@ unsafe fn assemble_window(sh: &AsmShared, lo: usize, hi: usize) {
         // The region's axes longer than 1: the last is walked as rows (one
         // output stride apart), the others as an odometer over rows. Unit
         // axes are fixed in `dbase`.
-        let axes: DimU = (0..rsh.len()).filter(|&d| rsh[d] > 1).collect();
+        let axes: CallDims = (0..rsh.len()).filter(|&d| rsh[d] > 1).collect();
         let (row_ax, lead) = match axes.split_last() {
             Some((&r, lead)) => (Some(r), lead),
             None => (None, &[][..]),
@@ -705,7 +710,7 @@ unsafe fn assemble_window(sh: &AsmShared, lo: usize, hi: usize) {
         // if the region starts later. Choose each axis in stride order since
         // all the inner axes together span less than that axis's stride.
         let mut offset = lo.saturating_sub(db);
-        let mut idx = DimU::new();
+        let mut idx = CallDims::new();
         for &a in lead {
             let stride = sh.out_rm[a] as usize;
             let i = (offset / stride).min(rsh[a] - 1);

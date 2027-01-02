@@ -463,8 +463,8 @@ pub use problem::{
 pub use simulate_array::range::{
     AxisCut, AxisRead, CellElements, CellProgram, CellWorkspace, Decomposition, ElementRead,
     ElementReads, ForcingSet, ForcingSlot, HaloReport, LaneBlock, LaneInputs, LaneKind, LaneLayout,
-    LaneProgram, LaneSlots, ParamSlot, ReadAt, ReadKind, ReadRun, RhsError, RhsOptions, RhsProgram,
-    RhsSelection, RhsWorkspace, SharePosition, SlotKind, StateBlock, TileBlock, TileBox,
+    LaneProgram, LaneSlots, LaneState, ParamSlot, ReadAt, ReadKind, ReadRun, RhsError, RhsOptions,
+    RhsProgram, RhsSelection, RhsWorkspace, SharePosition, SlotKind, StateBlock, TileBlock, TileBox,
     TileLayout, TileProgram, forcing_from_sample, rhs_program, rhs_program_compiled,
     rhs_program_with_options,
 };
