@@ -39,7 +39,11 @@ class Differences(unittest.TestCase):
         found = self.signatures(lean=both, python=refused, rust=refused)
         self.assertEqual(
             found,
-            {f"{k}:{n}:unit_inconsistency" for k in ("codes", "details") for n in ("python", "rust")},
+            {
+                f"{k}:{n}:unit_inconsistency"
+                for k in ("codes", "details")
+                for n in ("python", "rust")
+            },
         )
 
     def test_an_unmodelled_document_still_compares_the_bindings(self):

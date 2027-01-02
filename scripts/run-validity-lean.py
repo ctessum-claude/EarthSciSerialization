@@ -65,14 +65,14 @@ def compare(entry: dict, findings: list[dict]) -> tuple[str | None, list[dict[st
     that no pin has."""
     shown = [f"{f['code']} at {f['path'] or '/'}" for f in findings]
     if code := entry.get("resolver_error_code"):
-        return (None if [f["code"] for f in findings] == [code] else f"pins {code}, Lean {shown}"), []
+        return (
+            None if [f["code"] for f in findings] == [code] else f"pins {code}, Lean {shown}"
+        ), []
     pins = entry.get("structural_errors", [])
     missing = [f"{p['code']} at {p['path']}" for p in pins if not any(fits(p, f) for f in findings)]
     if missing or not findings:
         return f"pins {missing}, Lean {shown}", []
-    extra = {
-        (f["code"], f["path"]): None for f in findings if not any(fits(p, f) for p in pins)
-    }
+    extra = {(f["code"], f["path"]): None for f in findings if not any(fits(p, f) for p in pins)}
     return None, [{"code": code, "path": path} for code, path in extra]
 
 

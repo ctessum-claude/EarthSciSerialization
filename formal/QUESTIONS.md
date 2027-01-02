@@ -1362,7 +1362,7 @@ with a pending question among its own clauses.
 - Phase: 5
 - Found by: comparing `esm-lean validate` with the bindings on every document of `tests/`
 - Problem: §4.6 says that a bare name is the component's own, so a bare name that only another component declares is `undefined_variable`. `tests/end_to_end/land_atmosphere_hydrology.esm` (`incoming_radiation` and `water_stress_factor` in `SurfaceEnergyBalance`) and `tests/coupling/operator_compose_resolution_fixtures.esm` (`O3` in `DepositionSystem`) read such names, and no check refuses them.
-- What the bindings do: Python, Go and TypeScript report nothing in either document. Python resolves the names of a top-level model against the declarations of all components. TypeScript even gives `O3` the unit that the other component declares. Rust and Julia were not run.
+- What the bindings do: Python, Go, TypeScript and Rust report nothing in either document. Python resolves the names of a top-level model against the declarations of all components. TypeScript even gives `O3` the unit that the other component declares. Julia was not run.
 - Readings: (a) as §4.6 says, and the two documents are to be corrected and the bindings fixed; (b) a bare name of a coupled model may name a variable of another component, and §4.6 is to say which one.
 - Model: (a). `Esm.Validity.nameFindingsAt` reports both documents.
 - Recommendation: (a). With (b), a typo can silently read a variable of an unrelated component.
@@ -1372,7 +1372,7 @@ with a pending question among its own clauses.
 - Phase: 5
 - Found by: the same comparison
 - Problem: The `i` of `d ~ index(f(c), i)` is bound by no `faq`. §4.9.5 makes an undeclared free name `undefined_variable`. §4.3.2 frees such a name only when it also occurs inside the `values` of an operator's `makearray`. The documents `fixture`, `emitted` and `expanded` of `tests/conformance/expression_templates/rewrite_in_template_body/` write this equation and are expected to load. On a left-hand side the same subscript is `unbound_index_symbol`.
-- What the bindings do: Python, Go and TypeScript accept the three documents. They also report nothing for the right-hand `i` of `tests/invalid/unbound_index_symbol.esm`. Rust and Julia were not run.
+- What the bindings do: Python, Go, TypeScript and Rust accept the three documents. They also report nothing for the right-hand `i` of `tests/invalid/unbound_index_symbol.esm`. Julia was not run.
 - Readings: (a) it is `undefined_variable`, and the three documents are to write their equations with a `faq`; (b) it is a loop symbol of the equation, and the specification is to say so.
 - Model: (a). `tests/conformance/refused_documents.json` records the three documents.
 - Recommendation: (a). Nothing says what range the symbol would have.
@@ -1392,7 +1392,7 @@ with a pending question among its own clauses.
 - Phase: 2
 - Found by: comparing `esm-lean validate` with `tests/invalid/expected_errors.json`
 - Problem: §4.8.3 said that the numeric value of a literal is not checked, and that a product with a bare literal is undeterminable. Two invalid documents pin the opposite. `units_conversion_factor_error.esm` expects `unit_inconsistency` for `converted_pressure [Pa] ~ 50000 * p_atm [atm]`, because the factor is not 101325. `units_nested_subsystem.esm` expects it for the same form (`p_pa`) and for a parameter named `R` whose declared unit is not that of the gas constant. No text states either rule.
-- What the bindings do: Python, Go and TypeScript make both checks. Rust and Julia were not run.
+- What the bindings do: Python, Go, TypeScript and Rust make both checks. Julia was not run.
 - Readings: (a) neither rule is part of the format, and the pins are to go; (b) both are, and the specification is to state them: which products, which tolerance, which names.
 - Model: (a). Lean does not own these two documents.
 - Recommendation: (a). Once a bare literal is a pure number (§4.8.6) the first document is a scale mismatch by the ordinary rule, and a constant is recognised by its unit, not by its name.
