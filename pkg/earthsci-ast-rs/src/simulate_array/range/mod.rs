@@ -255,12 +255,17 @@ impl TileLayout {
 /// its index sets outside the lane sets, their extents, and its offset in
 /// units of lanes. Element `e` (1-based, column-major over `sets`) of lane `l`
 /// is at slot `(offset + e - 1)·L + l` (`l` 0-based in Rust).
+///
+/// With `share`, the variable is a 0-d state whose rule is a total over the
+/// cells, and its `du` at a lane is that cell's term of the total: a caller
+/// adds the lanes' ([`RhsProgram::lanes_with_shares`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LaneBlock {
     pub name: String,
     pub sets: Vec<String>,
     pub extents: Vec<usize>,
     pub offset: usize,
+    pub share: bool,
 }
 
 /// A lane program's `u` and `aux` layout, with the lane sets a column of
@@ -322,7 +327,12 @@ impl Blocks {
 
     /// The public record of a lane layout: each block's first axis is the
     /// lane axis of `capacity` lanes.
-    pub(crate) fn lane_public(&self, sets: &[String], capacity: usize) -> LaneLayout {
+    pub(crate) fn lane_public(
+        &self,
+        sets: &[String],
+        capacity: usize,
+        shares: &HashSet<String>,
+    ) -> LaneLayout {
         let block = |v: &Block| LaneBlock {
             name: v.name.clone(),
             sets: v.index_sets[1..].to_vec(),
@@ -331,6 +341,7 @@ impl Blocks {
                 .map(|(lo, hi)| (hi - lo + 1).max(0) as usize)
                 .collect(),
             offset: v.base / capacity.max(1),
+            share: shares.contains(&v.name),
         };
         LaneLayout {
             u: self
@@ -1536,7 +1547,7 @@ impl RhsProgram {
         if self.inner.compiler != Compiler::Native {
             return Err(native_only(self.inner.compiler, "lanes"));
         }
-        lanes::build(self, &kind, capacity, false, &[], &[], &[])
+        lanes::build(self, &kind, capacity, false, &[], &[], &[], false)
     }
 
     /// [`Self::lanes`] with the forcing slots `arrays` held per lane instead of
@@ -1552,7 +1563,7 @@ impl RhsProgram {
         if self.inner.compiler != Compiler::Native {
             return Err(native_only(self.inner.compiler, "lanes"));
         }
-        lanes::build(self, &kind, capacity, false, arrays, &[], &[])
+        lanes::build(self, &kind, capacity, false, arrays, &[], &[], false)
     }
 
     /// [`Self::lanes`] whose lanes may belong to columns that differ in the
@@ -1573,7 +1584,7 @@ impl RhsProgram {
         if self.inner.compiler != Compiler::Native {
             return Err(native_only(self.inner.compiler, "lanes"));
         }
-        lanes::build(self, &kind, capacity, false, &[], inputs, &[])
+        lanes::build(self, &kind, capacity, false, &[], inputs, &[], false)
     }
 
     /// [`Self::lanes_with_inputs`] whose lanes may also differ in the scalar
@@ -1593,7 +1604,32 @@ impl RhsProgram {
         if self.inner.compiler != Compiler::Native {
             return Err(native_only(self.inner.compiler, "lanes"));
         }
-        lanes::build(self, &kind, capacity, false, &[], inputs, scalars)
+        lanes::build(self, &kind, capacity, false, &[], inputs, scalars, false)
+    }
+
+    /// [`Self::lanes`] of an operator that also has 0-d states (API_SPEC
+    /// §5.8, "Shares of a total"). Each such state is one value per lane:
+    ///
+    /// * One whose rule is a total over the lane sets has a block of
+    ///   [`LaneProgram::layout`] with [`LaneBlock::share`] set. Its `du` at a
+    ///   lane is that cell's term of the total, so the sum over every cell is
+    ///   the whole program's `du`.
+    /// * One that other rules read and whose own rows are zero has a block too.
+    ///   A call is given its value for each lane.
+    /// * One of zero rows that no rule reads is left out, as in
+    ///   [`Self::lanes`].
+    ///
+    /// Any other 0-d state is `range_box_invalid`, naming the state and why its
+    /// rule is not a total.
+    pub fn lanes_with_shares(
+        &self,
+        kind: LaneKind,
+        capacity: usize,
+    ) -> Result<LaneProgram, SimulateError> {
+        if self.inner.compiler != Compiler::Native {
+            return Err(native_only(self.inner.compiler, "lanes"));
+        }
+        lanes::build(self, &kind, capacity, false, &[], &[], &[], true)
     }
 
     /// [`Self::lanes_with_arrays`] whose lanes also hold the scalar parameters
@@ -1610,7 +1646,7 @@ impl RhsProgram {
         if self.inner.compiler != Compiler::Native {
             return Err(native_only(self.inner.compiler, "lanes"));
         }
-        lanes::build(self, &kind, capacity, false, arrays, &[], scalars)
+        lanes::build(self, &kind, capacity, false, arrays, &[], scalars, false)
     }
 
     /// The program's column tiling, decided once ([`column_tiles`]).
@@ -2516,7 +2552,7 @@ mod tests {
     }
 
     #[test]
-    fn rhs_program_reuses_problem_build_when_forcing_cadence_matches() {
+    fn rhs_program_reuses_problem_build() {
         let doc = json!({
             "esm": "2.6.0",
             "metadata": {"name": "shared build"},
@@ -2555,10 +2591,7 @@ mod tests {
             let (Ok(report_tape), _) = c.tape(&HashSet::new()) else {
                 panic!("the report's tape must lower");
             };
-            assert_eq!(
-                Arc::ptr_eq(&report_tape, prog.inner.tape.as_ref().unwrap()),
-                !runtime_array_parameters,
-            );
+            assert!(Arc::ptr_eq(&report_tape, prog.inner.tape.as_ref().unwrap()));
 
             let forcing = prog.default_forcing();
             let mut ws = prog.new_workspace();
@@ -2574,6 +2607,84 @@ mod tests {
                 assert_eq!(du[0].to_bits(), 7.0_f64.to_bits());
             }
         }
+    }
+
+    /// An observed the build has to evaluate (a computed join key column) is
+    /// evaluated once for the Problem, its program and every workspace.
+    #[test]
+    fn an_observed_known_at_build_is_evaluated_once() {
+        use crate::simulate_array::tape::{FOLDS, Instr};
+        let path =
+            "../../tests/conformance/native_model_shapes/fixtures/join_on_parameter_key_static.esm";
+        let text = std::fs::read_to_string(path).expect("fixture");
+        let mut doc: serde_json::Value = serde_json::from_str(&text).expect("parses");
+        let model = &mut doc["models"]["JoinOnParameterKey"];
+        // Materialize a ramp and a square root before the final addition.
+        model["equations"][0]["rhs"]["expr"]["args"][1] =
+            json!({"op":"sqrt","args":[{"op":"-","args":["k",1]}]});
+        // A forcing input, which a program can replace and the Problem does not refresh.
+        model["variables"]["w"] =
+            json!({"type": "parameter", "shape": ["rows"], "default": [3.0, 2.0, 1.0, 0.0]});
+        model["variables"]["x"] = json!({"type": "unknown", "default": 0.0});
+        model["equations"].as_array_mut().unwrap().push(json!({
+            "lhs": {"op": "D", "args": ["x"], "wrt": "t"},
+            "rhs": {"op": "+", "args": [
+                {"op": "index", "args": ["w", 1]}, {"op": "index", "args": ["total", 1]},
+                {"op": "index", "args": ["want", 2]}]}
+        }));
+        let options = ProblemOptions {
+            compiler: Some(Compiler::Native),
+            runtime_array_parameters: crate::RuntimeArrayParameters::named([
+                "JoinOnParameterKey.w",
+            ]),
+            ..Default::default()
+        };
+        FOLDS.set(0);
+        let prob = crate::esm_problem(&doc, (0.0, 1.0), options).expect("problem");
+        let prog = rhs_program(&prob).expect("program");
+        assert_eq!(prog.default_forcing().slots().len(), 1);
+        assert_eq!(FOLDS.get(), 1);
+
+        let tape = prog.inner.tape.as_ref().unwrap();
+        let want = |(n, _): &&(String, _)| n == "JoinOnParameterKey.want";
+        let want = tape.exports.iter().find(want).unwrap().1;
+        let tables = tape.slot_tables();
+        let writers: Vec<&Instr> = (tape.instrs.iter())
+            .filter(|i| {
+                let mut writes = false;
+                i.for_each_def(&tables, |s| writes |= s == want);
+                writes
+            })
+            .collect();
+        assert!(
+            matches!(writers[..], [Instr::ConstArray { .. }]),
+            "a workspace reads the key instead of computing it: {writers:?}"
+        );
+
+        assert!(
+            !tape
+                .instrs
+                .iter()
+                .any(|i| matches!(i, Instr::Ramp { .. } | Instr::Un { .. }))
+        );
+
+        let p = prog.parameter_vector(&HashMap::new()).unwrap();
+        for _ in 0..2 {
+            let (mut ws, mut du) = (prog.new_workspace(), [f64::NAN]);
+            prog.eval_into(
+                &[0.0],
+                &[],
+                &p,
+                0.0,
+                &prog.default_forcing(),
+                &mut du,
+                &mut ws,
+            )
+            .unwrap();
+            // w[1], the two rows of 2020, and want[2].
+            assert_eq!(du, [2026.0]);
+        }
+        assert_eq!(FOLDS.get(), 1);
     }
 
     #[test]
