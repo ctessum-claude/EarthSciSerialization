@@ -2732,43 +2732,63 @@ Illustration:
 
 #### 4.8.3 Dimensional rules for operators
 
-| Op | Rule |
-|---|---|
-| `+` `-` (n-ary) | All operands MUST share a dimension **and a scale**; the result is that unit. `x [m] + y [km]` is an ERROR — both are lengths, but the numbers being added are in different units. Only operands whose unit is determinable are compared. **An UNDETERMINABLE operand (§4.8.4) is skipped, and the result is the unit of the determinable ones:** `x [m] + 0.5 * y [m]` has unit `m` although `0.5 * y` is undeterminable, so equating it with a quantity in `kg` is an ERROR. A bare numeric literal is undeterminable, so it is neutral in this position and adopts its siblings' dimension and scale. **A unary `+` or `-` carries its operand's unit unchanged:** `+(x)` has the unit of `x`, and a negated literal (`{"op": "-", "args": [273.15]}`, negated any number of times) is as neutral as the literal, so `T_k + -(273.15)` adopts the unit of `T_k` exactly as `T_k + -273.15` does. **If NO operand is determinable, the result is UNDETERMINABLE (§4.8.4), not dimensionless:** `1 + 2`, `-(1) + -(2)` and `+(2)` all have an undeterminable unit, so `L [m] = 1 + 2` is accepted with its check skipped. |
-| `*` `/` | Dimensions multiply / divide, and so do scales. |
-| `^` | The exponent MUST be dimensionless. With a **literal integer or rational** exponent the base dimension and scale are raised to it (`L^2` with `L` in `km` is `km^2`). An exponent that is a **constant expression** is folded to its exact rational value and used exactly as that literal would be (`T^(3/2)`, written `{"op": "^", "args": ["T", {"op": "/", "args": [3, 2]}]}`, is `K^(3/2)` with `T` in `K`). A constant expression is: a numeric literal; a `const` that declares no `units`, or a unit that is dimensionless **at scale 1** (`"1"`, `""`, `"dimensionless"`); or `+` or `*` over one or more constant expressions, `-` over one (negation) or more (a left fold), or `/` over exactly two with a nonzero divisor — nested to any depth. With any other exponent — a variable, an expression containing one, a `const` whose unit is dimensionless at a scale other than 1 (`const(50, units "%")`, whose value and whose quantity disagree), any other op — the exponent is **symbolic** and the result is UNDETERMINABLE (§4.8.4) — not dimensionless. |
-| `sqrt` | **HALVES** every exponent of the operand's dimension and scale — `sqrt(x)` with `x` in `m^2/s^2` is `m/s`. `sqrt` is NOT a transcendental and MUST NOT be given the dimensionless-argument rule; a checker that lists it with `log`/`exp` rejects the ordinary spelling of a wave speed or an RMS. |
-| `D` (`wrt: t`) | `d(X)/dt` has dimension `[X]/[t]` and scale `scale(X)/scale(t)`. |
-| `ic` | CARRIES its operand's unit: `ic(X)` has the dimension and scale of `X`, so the initial-condition equation `ic(T [K]) = p0 [Pa]` is a mismatch, and `ic(T [K]) = 288.0` is a check like `T = 288.0`. |
-| `min` `max` `abs` `ifelse` `Pre` | PRESERVE the operand unit (all value operands must agree in dimension and scale); they are not dimensionless. `min` and `max` treat undeterminable operands exactly as `+` `-` do: `min(x [m], 0.5 * y [m])` has unit `m`, and `min(1, 2)` is undeterminable. `ifelse(cond, a, b)` applies the same rule to its two branches: when both are determinable they must agree, when only one is the result is its unit (`ifelse(c > 0, x [m], 0.5 * y [m])` has unit `m`, whichever branch is the determinable one), and when neither is (`ifelse(c > 0, 1, 2)`) the result is undeterminable. The condition is not part of the result unit and need not be dimensionless, but it is still checked: `ifelse(x [m] > z [kg], a, b)` is an ERROR. |
-| comparisons `>` `<` `>=` `<=` `==` `!=` | The operands whose unit is determinable MUST share a dimension and a scale, and an undeterminable operand is skipped exactly as in `+` `-`: `x [m] > z [kg]` is an ERROR, while `x [m] > 0` and `x [m] > 0.5 * y [m]` have nothing that can disagree. The result is dimensionless (a boolean) whatever the operands are, including when none of them is determinable (`1 > 2`). |
-| `sign` | The result is dimensionless (`-1`, `0` or `+1`) whatever its argument's unit, so `sign(x [m]) * L [m]` has unit `m`, not `m^2`. The argument carries no unit requirement of its own, but it is checked for the findings inside it, so `sign(exp(T [K]))` is an ERROR. |
-| `and` `or` `not` | The result is dimensionless (a boolean). The operands carry no unit requirement of their own — `and(x [m], z [kg])` is not an error — but each operand is checked for the findings inside it, so `not(x [m] > z [kg])` and `and(x [m] > z [kg], c > 0)` are ERRORS. |
-| `index` `reshape` `transpose` | The unit of the source array `args[0]` — an array's `units` are the unit of every element (§6). The subscripts of `index`, the `shape` of `reshape` and the `perm` of `transpose` are not part of the unit. With no operand the result is UNDETERMINABLE. |
-| `concat` | Its operands follow the `+` rule: every determinable operand MUST share a dimension and a scale (`concat(a [m], b [kg])` is an ERROR), an undeterminable operand is skipped, the result is the shared unit, and with no determinable operand it is UNDETERMINABLE. |
-| `makearray` | Its region `values` follow the `+` rule: determinable values MUST share a dimension and a scale (`'makearray' regions must share units`), an undeterminable value — a bare literal, a product with one — is skipped, the result is the shared unit, and with no determinable value (or no `values`) it is UNDETERMINABLE. |
-| `broadcast` | The unit of `{"op": <fn>, "args": <args>}` under the rules of this table — `broadcast(fn: "+", [a [m], b [kg]])` is an ERROR and `broadcast(fn: "*", [a [m], a [m]])` has unit `m^2`. A missing `fn` is UNDETERMINABLE. |
-| `faq` | The checker walks the node's `expr` body AND its `filter` with the rules of this table and reports every provable mismatch inside either: a `filter` is a boolean expression over the node's ranges like any other, so `filter: x [m] <= z [kg]` is an ERROR exactly as the same comparison under an `ifelse` in the body is. The filter's value never contributes to the node's unit. The node's unit is fixed by its ⊕ — `semiring` if present, else `reduce` (default `"+"`). The ⊗ is written by the author inside `expr`, so it is already typed by this table, and `join` clauses are key equalities that contribute no factor. **⊕ = `+`, `max` or `min`** (`sum_product`, `max_product`, `min_sum`, `max_sum`; `reduce` `"+"`, `"max"`, `"min"`): the unit of `expr` — a sum or an extremum of quantities in one unit is in that unit. **⊕ = `*`** (`reduce: "*"`): the unit of `expr` when `expr` is dimensionless at scale 1, otherwise UNDETERMINABLE, because the power is the length of the contracted range. **`bool_and_or`**: dimensionless (a boolean). **Value invention** — `distinct: true`, or a `key` — UNDETERMINABLE: the result is ids or an index set, not a quantity. No `expr`, or a ⊕ spelling outside the registry (rejected elsewhere): UNDETERMINABLE. |
-| **Circular trig** — `sin` `cos` `tan` | The argument MUST be a **plane angle** (`rad`, or `deg`, which carries the `rad` dimension to the FIRST power) **or dimensionless at scale 1**. The result is dimensionless. A plane angle is admitted at **any scale**, and an implementation MUST **CONVERT** it to radians before evaluating: `sin(θ)` with `θ` declared `deg` and valued 90 is `1`, not `sin(90 radians)` = 0.8939966636005579. The conversion is exact (`deg` is `π/180` rad, §4.8.1) and has exactly ONE reading, which is why an angle is converted where a dimensionless-but-scaled argument is refused (below). `sr` is `rad²` and is NOT a plane angle: no conversion turns a solid angle into a plane one. |
-| **Inverse circular trig** — `asin` `acos` `atan` | The argument MUST be **dimensionless at scale 1**. The result is an **angle** (`rad`). |
-| `atan2` (2-ary) | The two operands MUST be **COMMENSURATE with each other** — same dimension and same scale, but ANY dimension, not necessarily dimensionless. The result is an **angle** (`rad`). `atan2` is the ONE inverse-trig op that does not take a dimensionless argument: it takes a *ratio not yet formed*, so `atan2(dy_m, dx_m)` is the ordinary spelling of a bearing and MUST be admitted. A checker that gives `atan2` the `asin`/`acos`/`atan` dimensionless-argument rule rejects it. `atan2(dy_m, dx_s)` remains an ERROR — the operands are not commensurate. |
-| **Strict transcendentals** | The argument MUST be **dimensionless at scale 1** — a PURE NUMBER — and the result is dimensionless. The set is EXACTLY: `log` `log10` `exp` `sinh` `cosh` `tanh` `asinh` `acosh` `atanh` `gamma` `loggamma` `erf` `erfc` — thirteen ops, and no others. `gamma` and `loggamma` belong here for the same reason `exp`/`log` do: Γ(x) = ∫₀^∞ t^(x−1) e^(−t) dt is built from powers and exponentials of its argument, so a dimensioned argument is dimensionally meaningless — a checker that gave them the `sqrt` rule would accept `gamma(L [m])` as a quantity in a nonsensical unit, and one that gave them no rule would silently skip the check. `erf` and `erfc` belong here for the same reason: the integrand e^(−t²) is built from powers and exponentials of the argument, so erf(L [m]) is as meaningless as exp(L [m]) — the error functions ARE the integral of a Gaussian, and a dimensioned upper limit is dimensionally impossible. (`ln` is not an operator: the natural logarithm is `log`, §4.2, and an `ln` node is a rewrite-target like any other unknown op.) It is a CLOSED list, not a category to be extended by intuition: `sqrt`, `abs`, `min`, `max` are not members and have their own rules above. |
-| a reference (`apply_operator`), and so a resolved call of a defined operator | The referenced definition's **unit expression** (§9.6.12), evaluated by this table with each parameter standing for the unit of what the reference binds to it (a parameter bound to an axis name stands for that coordinate's unit); trailing operands that no parameter of the expression names do not enter it. A definition without a unit expression has the unit of its body, inferred by this table per instance without evaluating anything. |
-| a call of `partial` or `integral`, resolved or not | The fixed unit expression of §4.2 ("The unit expressions of `partial` and `integral`"): `args[0]` over the `wrt` coordinate, `args[0]` times the `var` coordinate. A definition that resolves the call must agree with it (§9.6.12). |
-| any other unresolved call of a defined operator (a placeholder) | UNDETERMINABLE (§4.8.4). |
-| any other op | No dimensional rule ⇒ the result is UNDETERMINABLE (§4.8.4). It is **not** dimensionless. |
+Every expression has a unit, or its unit is undeterminable (§4.8.4). Quantities that are
+added, compared or equated must agree in dimension and in scale: metres and kilometres
+are both lengths, but `x [m] + y [km]` is an error, because the numbers are in different
+units. Products and powers combine units. The argument of `exp`, `log` and their
+relatives is a pure number. A number without a unit is neutral: it takes the unit of
+what it is added to, and a product with it is undeterminable.
 
-**Angles are the ONE exception to the dimensionless-argument rule, and they must be.** `rad` is one of the eight axes (§4.8.1), so an angle is NOT dimensionless — which means a rule that demanded a dimensionless argument for *every* transcendental would make `cos(θ)` illegal, and `cos(θ)` is the single most common operation in earth science. It would reject the shipped standard library (`lib/solar.esm`: `cos_zenith = sin φ · sin δ + cos φ · cos δ · cos ω`) and `tests/valid/lib_solar_subsystem_inclusion.esm` (`cos(Solar.solar_zenith_angle)`) along with it. The circular functions map an angle to a pure ratio and their inverses map a ratio back to an angle; the hyperbolic and logarithmic/exponential functions do not, and keep the strict rule. This is the only place where tracking `rad` as an axis costs anything, and it is what tracking it buys: a latitude in `deg` stays distinguishable from a bare number.
+An angle is the one quantity that is not a pure number and may still be the argument of a
+function. `rad` is a unit of its own (§4.8.1), so that a latitude in `deg` stays
+distinguishable from a bare number; `sin`, `cos` and `tan` take an angle at any scale, and
+where an angle meets a pure number in a sum, a comparison or an equation, the angle
+counts as dimensionless and keeps its scale.
+
+Illustration, with `x`, `y` in `m`, `z` in `kg`, `θ` in `rad` and `T` in `K`:
+
+| Expression | Unit |
+|---|---|
+| `x + 0.5 * y` | `m`: the product is undeterminable and is skipped |
+| `1 + 2` | undeterminable, not dimensionless |
+| `T^(3/2)` | `K^(3/2)`: a constant exponent is used by its exact value |
+| `sqrt(x * y)` | `m` |
+| `max(x, z)` | error |
+| `atan2(x, y)` | `rad`: the operands only have to agree with each other |
+| `2 * θ + 1` | undeterminable plus a number: nothing to check |
+| `θ + sin(θ)` | `1` |
+| `exp(-1000 / T)` | not checked: the literal makes the argument undeterminable |
+
+**Normative definition (Lean).**
+
+- [`Esm.Validity.UnitScope.unit`](formal/Esm/Validity/Units.lean): the unit of an expression, and that every operand, body,
+  filter, condition and region is checked also where its unit has no part in the result.
+- [`Esm.Validity.operatorUnit`](formal/Esm/Validity/Units.lean): the rule of each operator. An operator without a rule has an
+  undeterminable result.
+- [`Esm.Units.ScalarCheck.checkExtrema`](formal/Esm/Units/ScalarCheck.lean), [`Esm.Units.ScalarCheck.checkKnown`](formal/Esm/Units/ScalarCheck.lean), [`Esm.Units.ScalarCheck.Compatible`](formal/Esm/Units/ScalarCheck.lean): the operands
+  of `+`, `-`, `min`, `max`, `ifelse` and the comparisons, and the two sides of an
+  equation: undeterminable ones are skipped, and an angle meets a pure number.
+- [`Esm.Validity.checkSame`](formal/Esm/Validity/Units.lean): the operands of `concat`, `makearray` and `atan2`.
+- [`Esm.Validity.combine`](formal/Esm/Validity/Units.lean): products and quotients. [`Esm.Validity.checkPower`](formal/Esm/Validity/Units.lean), [`Esm.Validity.constantValue`](formal/Esm/Validity/Units.lean):
+  powers, and which exponents are constant.
+- [`Esm.Units.ScalarCheck.checkPure`](formal/Esm/Units/ScalarCheck.lean), [`Esm.Validity.strictTranscendentals`](formal/Esm/Validity/Units.lean), [`Esm.Validity.checkAngle`](formal/Esm/Validity/Units.lean):
+  the functions of a pure number, and those of an angle.
+- [`Esm.Validity.faqUnit`](formal/Esm/Validity/Units.lean), [`Esm.Validity.faqSum`](formal/Esm/Validity/Units.lean): the unit of a `faq` from that of its body.
+- [`Esm.Units.ScalarCheck.checked_scalar_rescaling`](formal/Esm/Units/ScalarCheck.lean): an expression of scalar
+  operators that passes keeps its meaning when its inputs are converted to other units.
+
+**Also normative (not in Lean).**
+
+- **A call of a defined operator** (`apply_operator`, or a resolved call). The referenced definition's **unit expression** (§9.6.12), evaluated by this table with each parameter standing for the unit of what the reference binds to it (a parameter bound to an axis name stands for that coordinate's unit); trailing operands that no parameter of the expression names do not enter it. A definition without a unit expression has the unit of its body, inferred by this table per instance without evaluating anything.
+  Lean reads the unit of the expanded body instead.
+- **`partial` and `integral`.** Their unit is the fixed one of §4.2, whether or not a
+  definition resolves the call, and a definition that resolves it must agree with it
+  (§9.6.12). Any other unresolved call of a defined operator is undeterminable.
+- **`D` with respect to time.** `d(X)/dt` has dimension `[X]/[t]` and scale
+  `scale(X)/scale(t)`. Time declares no unit today, so Lean compares a derivative by
+  the rule for derivatives of §4.8.4.
 
 **And an angle is CONVERTED, not merely admitted.** Admitting `deg` without applying its scale is worse than rejecting it: `sin(θ)` with `θ` declared `deg` and valued 90 returned 0.8939966636005579 — `sin(90 radians)` — in a CONFORMING document, with no diagnostic. An implementation MUST apply the declared scale to reach radians before evaluating a circular function, in every binding. The conversion belongs on the EVALUATION path (the flattened form, §4.7.5 step 4), NOT on the checking path: rewriting `sin(θ [deg])` into `sin(θ * 0.01745…)` where the checker can see it makes the product undeterminable (§4.8.4, a bare literal factor) and silently disables the very rule this paragraph states. `tests/simulation/angle_units_degrees.esm` pins the numbers — `sin(90 deg) = 1`, `cos(180 deg) = -1`, `tan(45 deg) = 1` — and pins a `rad` control beside them, which is what distinguishes "the scale is applied" from "the scale is applied twice". **An array element is converted too.** The conversion reads the argument's unit by the rules above, and those include the array operators: `index`, `reshape` and `transpose` have their source array's unit, `concat` the unit its operands share, an `faq` the unit its ⊕ gives its body, a `makearray` the unit its value regions share, and a `broadcast` the unit of its `fn` applied to its operands. So `cos(index(lat, i))` with `lat` declared `deg` is converted exactly as `cos(lat)` is, and so is `sin(index(lat, j))` inside an `faq` body. Before the checker modelled these operators, reading the argument with the checker's rules left every array element unconverted: `cos(index(lat, 2))` with `lat[2] = 60` returned `cos(60 radians)` = −0.9524129804151563 where 0.5 is right. The checker and the evaluation path now read array units by ONE set of rules, so the conversion and the verdict cannot disagree. `tests/conformance/scalar_operator_semantics/fixtures/angle_array_element.esm` pins the numbers, with a `rad` control.
-
-**An angle meets a pure number.** `rad` is an axis so that angles stay distinguishable from bare numbers in a declaration (above), but where an angle and a pure number meet in a formula, `rad` counts as dimensionless, as in SI, where 1 rad = 1 m/m. A **pure angle** is a unit whose dimension is a nonzero power of `[angle]` and nothing else (`rad`, `deg`, `sr` = `rad²`, `1/rad`); a **pure number** is a unit of empty dimension (`1`, `%`, `ppm`, and, under the §4.8.6 rule, a nonzero bare literal). Wherever this section compares a pure angle with a pure number, the `[angle]` axis is removed from the pure angle and the two are then compared by the ordinary rule, **dimension and exact scale**. The places are: the operands of `+` and `-` (n-ary), of `min` and `max`, the two branches of `ifelse`, the two operands of a comparison, the two sides of an equation (and an observed variable's defining expression against its declared units), and the argument of an op that requires a pure number (the thirteen strict transcendentals and `asin` `acos` `atan`). **Removing the axis keeps the scale**: `rad`ⁿ has scale 1, so it agrees with a pure number at scale 1; `deg` has scale π/180 (§4.8.1), so `θ [deg] + 1`, `ψ [1] = θ [deg]` and `exp(θ [deg])` are scale mismatches exactly as `x [%] + 1` and `exp(x [%])` are, and `θ [rad] + x [%]` is a scale mismatch too. The result of an agreeing `+` `-` `min` `max` or `ifelse` has the pure number's unit: the angle cancels. So `2 * atan(x) + 1.5707963267948966` and `ψ [1] = 1.5707963267948966 - 2 * atan(x)` (with `x` a pure number) check as written under both literal rules (§4.8.6). The rule does NOT reach: two units that both carry `[angle]` (`rad` against `sr` is still a mismatch), a unit that mixes `[angle]` with another axis (`m*rad` against `m`), the operands of `atan2`, `concat` and `makearray`, a `^` exponent (read by value, below), the circular functions (whose argument rule is above), and the undeclared-time derivative comparison of §4.8.4, which compares dimensions alone. Angle CONVERSION is unchanged: a `deg` argument of `sin` `cos` `tan` is still converted to radians before evaluation, and the rule changes no number in any evaluation, only which checks pass. `tests/valid/units_angle_meets_pure_number.esm` pins the accepted forms and `tests/invalid/units_angle_deg_meets_pure_number.esm` the scale refusal.
-
-**Agreement means dimension AND scale.** Wherever the table above requires operands to agree — `+`, `-`, `min`, `max`, `ifelse` branches, comparisons, `atan2` — and wherever a checker compares the two sides of an equation, or an observed variable's defining expression with its declared units, the two units MUST have the same dimension and the same exact scale (§4.8.1). `speed_ms [m/s] = speed_mph [mi/h]` is an ERROR: the dimensions agree and the numbers do not. Scales that multiply to agreement are fine — `speed_mph [mi/h] * c [m*h/(mi*s)]` has the scale of `m/s` exactly — so a conversion is written with a quantity whose declared units carry it. **This reaches a function's argument too.** Wherever the table above requires an argument to be "dimensionless" — the thirteen strict transcendentals, the three inverse circular functions, and the non-angle reading of `sin`/`cos`/`tan` — it means **dimensionless at scale 1**. `exp(x)` with `x` in `%`, and `log(x)` with `x` in `ppm`, are ERRORS, not silent passes: see "A dimensionless argument means scale 1" below.
-
-What is NOT checked: the numeric VALUE of any literal or constant (`speed_mph * 0.4470` is not caught — a bare literal is undeterminable, §4.8.4), an affine offset (§4.8.1), the scale of a `^` EXPONENT (`x^(n [%])`, where the exponent is read by value rather than as a quantity), and the scale of a reaction rate against its stoichiometric order (§7.4 compares dimensions only).
-
-**Transcendentals require a dimensionless argument.** `log(V)` with `V` in `m³` is an ERROR, not a warning and not a silent pass: the Taylor series of a transcendental adds powers of its argument, so an argument with a dimension is dimensionally meaningless. The physics is always written against a reference: the ideal-gas entropy is `n*R*log(V/V0)`, and Arrhenius is `exp(-Ea/(R*T))` — never `exp(-1000/T)` with a bare literal standing in for an activation temperature. `tests/invalid/units_invalid_logarithm.esm` pins the error; `tests/valid/units_dimensional_analysis.esm` and `tests/valid/expr_graphs_variable_deps.esm` pin the well-formed spellings.
 
 **A dimensionless argument means scale 1.** `ppm` is dimensionless at `1e-6` and `percent` at `1/100`, so both satisfy a dimension-only test — which is how `log(x)` with `x` in `ppm` was accepted and evaluated as the natural log of the ppm NUMBER, with no diagnostic. The two readings, the log of the ppm number and the log of the mole fraction, differ by `ln(1e-6) = 13.8155…`, and both are perfectly plausible: EPA MOVES computes `x^p` as `exp(p·log x)` on a sulfur level stored in ppm, because MariaDB has no `pow`. Nothing in the document says which was meant, so a conforming checker **REFUSES** rather than picking one, and the diagnostic MUST name the **repair**, not only the refusal:
 
@@ -2781,22 +2801,40 @@ The author then writes `log(x / one_ppm)` with `one_ppm` declared `ppm`, which c
 
 #### 4.8.4 Severity contract
 
-Three outcomes, and only three. The distinction that matters is between *"the file is wrong"* and *"the checker cannot tell"* — collapsing the two is what let the bindings diverge.
+Three outcomes, and only three. The distinction that matters is between *"the file is wrong"* and *"the checker cannot tell"*.
 
-| Outcome | Severity | Code | When |
-|---|---|---|---|
-| **Provable dimensional mismatch** | **hard error** (`is_valid: false`) | `unit_dimension_mismatch` (emitted as `unit_inconsistency` by the structural layer) | Every operand dimension is known and the §4.8.3 rule is violated: adding metres to kilograms, adding metres to kilometres or equating `m/s` with `mi/h` (a scale disagreement), a derivative whose two sides cannot be reconciled by any time unit, a transcendental with a dimensional argument or with a dimensionless argument at a scale other than 1 (§4.8.3 "A dimensionless argument means scale 1"), an unknown whose declared units disagree with its defining equation, a reaction rate that does not match its stoichiometric order (§7.4). |
-| **Unresolvable unit string** | **hard error** (`is_valid: false`) | `unit_parse_error` | The declared string does not parse under §4.8.2, or names a symbol absent from the §4.8.1 registry — `"not_a_unit"`, `"1/time"` (`time` is a DIMENSION name, not a unit), `"m/s2"`. This is a defect in the file, not a limit of the checker. |
-| **Undeterminable dimension** | **warning**; report `unknown` and SKIP the enclosing check | — | The checker genuinely cannot compute a dimension: a **symbolic exponent** (`k * x^alpha` — a fitted reaction order is ordinary chemistry; an exponent that is a constant expression such as `3/2` is NOT symbolic, §4.8.3 `^`), an **op with no dimensional rule**, an operand naming an **undeclared or out-of-scope** variable (a scoped reference that resolves, §4.9.2, is in scope and has its target's declared units — below), a **bare numeric literal** or a product with one as a factor (`0.5 * y`), a **`+` `-` `min` `max` none of whose operands is determinable** (`1 + 2`, `+(2)`), or an **`ifelse` neither of whose branches is** (`ifelse(c > 0, 1, 2)`, §4.8.3). A sum or `ifelse` with at least one determinable operand or branch is NOT undeterminable: it has that operand's unit (§4.8.3). A check that a bare literal leaves undeterminable or neutral is also evaluated with literals read as dimensionless, which can yield the warning `units_dimensionless_literal_mismatch` (§4.8.6). |
+| Outcome | Severity | Code |
+|---|---|---|
+| **Provable mismatch**: the units are known and a rule of §4.8.3 is broken | **hard error** (`is_valid: false`) | `unit_dimension_mismatch`, emitted as `unit_inconsistency` by the structural layer |
+| **Unresolvable unit string**: it is not a unit under §4.8.1 and §4.8.2 | **hard error** (`is_valid: false`) | `unit_parse_error` |
+| **Undeterminable unit**: the checker cannot compute it | the enclosing check is skipped | — |
 
-**A scoped reference carries its target's units, across a mount edge too.** An operand `<path>.<name>` that resolves (§4.9.2) — into one of the component's own subsystems (`Leaf.p`, `Atmos.Chem.O3`) or into a top-level model or reaction system of the document (`Leaf.p` naming the top-level `Leaf`) — has the dimension and exact scale of the `units` its target declares, exactly as a bare local name does. This holds whether the target was written inline or mounted by `{ref}` at either mount form (§4.7): after resolution a mounted component is identical to an inline one, so its declared units cross the edge with it. `probe [kg] = Leaf.p_kpa` with `p_kpa` declared `kPa` in a mounted leaf is a provable mismatch, and so is `probe [Pa] = Leaf.p_kpa` (a scale disagreement, §4.8.3). Resolution is §4.6's ("References inside a component"): a bare name is the component's own, a dotted name whose first segment is one of its own subsystem keys is relative to it, and any other dotted name is a top-level system path. A target with no `units` is undeterminable, as any undeclared operand is. Before this was written down every binding typed only the component's own names, so every equation that read a mounted variable was skipped silently, dimension and scale alike (EarthSciAST#414). `tests/invalid/units_mount_{subsystem,toplevel}_{wrong_dimension,scale_mismatch}.esm` pin the refusals and `tests/valid/units_mount_{subsystem,toplevel}_consistent.esm` the agreeing forms.
+A reference to a variable of another component has the units its target declares, whether that component was written inline or mounted from a file (§4.7).
 
-Two consequences follow, and both have been violated in this repository:
+**Normative definition (Lean).**
 
-1. **An undeterminable dimension MUST NOT be reported as dimensionless.** Returning "dimensionless" for an op the checker does not model manufactures *false* mismatches against real, well-formed files — every structural op the checker has no rule for (a rewrite-target op, …) would poison the equation containing it. Return "unknown" and skip. The array operators `index`, `reshape`, `transpose`, `concat`, `makearray`, `broadcast` and `faq` are NOT in this class: they have rules (§4.8.3), and where a rule has nothing to read a unit from — an `index` with no operand, a `makearray` with no determinable region, an `faq` whose ⊕ is `*` over a dimensional body — the answer is "unknown", never dimensionless.
-2. **An incomplete registry MUST NOT be papered over by downgrading the severity.** If a binding cannot parse `J/(mol*K)` or does not know `V`, the fix is the parser and the registry — *not* re-classifying an unresolvable unit as a warning, and not coercing it to dimensionless. Both of those turn a missing feature into a silently-disabled check across every file in the corpus.
+- [`Esm.Validity.unitFindings`](formal/Esm/Validity/Units.lean): where units are checked and where a mismatch is reported. A
+  mismatch in the definition of an observed unknown is reported at the variable, and any
+  other at the equation or the reaction.
+- [`Esm.Validity.unitSites`](formal/Esm/Validity/Units.lean), [`Esm.Validity.equationAgrees`](formal/Esm/Validity/Units.lean), [`Esm.Validity.rateAgrees`](formal/Esm/Validity/Units.lean): the places, and what is compared
+  at each: the two sides of an equation, and a rate with its order (§7.4).
+- [`Esm.Validity.checkSides`](formal/Esm/Validity/Units.lean): an equation whose left-hand side is a time derivative fails only
+  when no unit of time can make the sides agree.
+- [`Esm.Validity.Scope.unitScope`](formal/Esm/Validity/Units.lean), [`Esm.Validity.Scope.declaredUnits`](formal/Esm/Validity/Units.lean): the units of names, scoped references
+  included. A name that declares none is undeterminable.
+- [`Esm.Validity.declaredUnitFindings`](formal/Esm/Validity/Units.lean), [`Esm.Validity.constUnitFindings`](formal/Esm/Validity/Units.lean): where an unresolvable unit string
+  is reported.
+- [`Esm.Validity.defaultUnitFindings`](formal/Esm/Validity/Units.lean): a `default_units` that is not the declared unit.
+- [`Esm.Validity.operatorUnit`](formal/Esm/Validity/Units.lean): an operator without a rule is undeterminable, never
+  dimensionless.
 
-An error is reported at the **JSON Pointer of the node that carries the defect** — `/models/<M>/equations/<i>` for an equation, `/models/<M>/variables/<v>` for a declaration, `/reaction_systems/<S>/reactions/<i>` for a rate.
+**Also normative (not in Lean).**
+
+- A binding reports an undeterminable unit as a **warning** and calls it `unknown`.
+- An incomplete registry or grammar in a binding is fixed there. It is never a reason to
+  report an unresolvable unit string as a warning, or to read it as dimensionless.
+- A check that a bare literal leaves undeterminable or neutral is also made with literals
+  read as dimensionless, which can yield a warning (§4.8.6).
 
 #### 4.8.5 Declared units on a constant
 
@@ -2811,12 +2849,21 @@ A bare numeric literal has an undeterminable dimension (§4.8.4): nothing says w
 
 With `speed_ms` declared `m/s` and `speed_mph` declared `mi/h`, the right-hand side has the dimension and exact scale of `m/s` (§4.8.1, §4.8.3), so the equation is checked; declaring `speed_ms` as `kg`, or omitting the constant, is a provable mismatch.
 
+The declared unit counts, and the number does not: `const(0.4470, units "m*h/(mi*s)")` passes just as `const(0.44704, …)` does. A `const` with a unit is not neutral in a sum, and one without `units` is read as a bare literal is.
+
+**Normative definition (Lean).**
+
+- [`Esm.Validity.UnitScope.unit`](formal/Esm/Validity/Units.lean): the unit of a `const`.
+- [`Esm.Validity.gates`](formal/Esm/Validity/Versions.lean): `units` on an expression node needs esm 1.2.0
+  (`const_units_version_too_old`), in the file that holds the node.
+- [`Esm.Validity.constUnitFindings`](formal/Esm/Validity/Units.lean): a unit string that does not resolve is reported at the
+  expression field that holds the `const`.
+
+**Also normative (not in Lean).**
+
 1. **Only on `const`.** `units` is legal on a `const` node and on no other; the schema rejects it elsewhere.
 2. **Resolved like a variable's units.** The string is resolved against the §4.8.1 registry with the §4.8.2 grammar. A string that does not resolve is `unit_parse_error`, reported at the **containing expression field** — `/models/<M>/equations/<i>/rhs` or `.../lhs` — the same pointer an undefined name in that expression is reported at. The canonical form (discretization RFC §5.4.10) writes the string in the canonical spelling (§4.8.2), so a `const` declared `m*h/(mi*s)` and one declared `m h/(mi s)` canonicalize alike. A `const` whose units spell `1` (`""`, `"1"`, `"dimensionless"`) loses them there: a scalar one canonicalizes to the bare literal, with a bare literal's dimension.
-3. **The unit, not the number.** A unit-bearing `const` has the declared dimension and exact scale in every §4.8.3 rule. In particular it is NOT a neutral literal in a `+`/`-` position, and neither is its unary negation: `x [m] + const(1, units "kg")` and `x [m] + -(const(1, units "kg"))` are mismatches, while `x [m] + const(1)` stays neutral. Its numeric `value` is NEVER checked against its units: `const(0.4470, units "m*h/(mi*s)")` is accepted just as `const(0.44704, ...)` is.
-4. **Nothing else changes.** A bare numeric literal, and a `const` without `units`, keep the undeterminable dimension of §4.8.4. §4.8.6 states the rule that will replace this in a future version of EarthSciAST, and the warning that announces it now.
-5. **Definitions are checked through their expansion.** An `apply_operator` call has the dimension of its expansion (§9.6.4 rule 2), so a unit-bearing `const` inside a definition body makes every call of that definition checkable. A checker that sees an unexpanded call expands it before propagating dimensions.
-6. **Version gate.** A document declaring `esm` below `1.2.0` that carries `units` on any expression node is rejected with `const_units_version_too_old`, naming the offending node's pointer. The gate reads the node's OWN file (§4.7 "Each file is held to its own declared `esm` version"): a unit-bearing `const` inside a mounted 1.2.0 file is legal even when the mounting file declares an older version.
+3. **Definitions are checked through their expansion.** An `apply_operator` call has the dimension of its expansion (§9.6.4 rule 2), so a unit-bearing `const` inside a definition body makes every call of that definition checkable.
 
 | Code | Meaning |
 |---|---|
@@ -2826,24 +2873,24 @@ With `speed_ms` declared `m/s` and `speed_mph` declared `mi/h`, the right-hand s
 
 The neutral literal of §4.8.3–§4.8.5 skips exactly the checks that would catch a unit hidden in a number. `T [K] - 273.15` adopts kelvin, `P_atm [atm] = P_pa [Pa] / 101325.0` and `H [m/s] = 1.4 * phi [m]` are never compared, and `exp(-1370 / T)` has an undeterminable argument, so a document that writes a conversion factor or an activation temperature as a bare number is not checked where it most needs to be. The format is moving to a rule under which a bare numeric literal is a pure number, and a literal that carries a unit says so with a unit-bearing `const` (§4.8.5). This section is the first stage of that move. The new rule produces WARNINGS only.
 
-**The dimensionless-literal rule.** It is the rule set of §4.8.3 and §4.8.4 with one change, the unit of a literal:
+**The dimensionless-literal rule** is the rule set of §4.8.3 and §4.8.4 with one change: a number without a unit is a pure number, except for zero, which stays neutral. So `max(x, 0)`, `x > 0` and `ic(q) = 0.0` are fine under both rules.
 
-1. A bare numeric literal, a unary `+` or `-` of one (negated any number of times), and a `const` that declares no `units` are **dimensionless at scale 1**.
-2. **Except zero.** A literal whose value is zero, in any spelling (`0`, `0.0`, `-0.0`, `{"op": "-", "args": [0]}`, a unit-less `const` of value 0), stays neutral exactly as every literal is under the current rule: it adopts its siblings' unit in `+` `-`, `min` `max`, the branches of `ifelse`, comparisons, `concat` operands and `makearray` values, and a product with it as a factor is undeterminable. So `max(x, 0)`, `ifelse(c, x, 0)`, `x > 0` and `ic(q) = 0.0` are fine under both rules.
-3. **Nothing else changes.** A symbolic exponent, an undeclared or out-of-scope operand and an op with no dimensional rule stay UNDETERMINABLE (§4.8.4). A `^` exponent is still read by value, and a unit-bearing `const` still has its declared unit.
+Illustration. Under this rule `x [m] + 1` is a mismatch. `0.5 * y [m]` has unit `m`. `1 + 2` is dimensionless, so `L [m] = 1 + 2` is a mismatch. `T [K] - 273.15` is a mismatch and is written `T - const(273.15, units "K")`. `exp(-1370 / T)` has an argument of dimension 1/[temperature]. `P_atm [atm] = P_pa [Pa] / 101325.0` is a scale mismatch. `dx [m] = 1 / 64` equates a length with a pure number, and `H_ice [m] > 0.01` compares one with a pure number. `2 * 3.141592653589793 * f [1/s] * tau [s]` is dimensionless, as a phase should be.
 
-Under this rule `x [m] + 1` is a mismatch. `0.5 * y [m]` has unit `m`. `1 + 2` is dimensionless, so `L [m] = 1 + 2` is a mismatch. `T [K] - 273.15` is a mismatch and is written `T - const(273.15, units "K")`. `exp(-1370 / T)` has an argument of dimension 1/[temperature]. `P_atm [atm] = P_pa [Pa] / 101325.0` is a scale mismatch. `dx [m] = 1 / 64` equates a length with a pure number, and `H_ice [m] > 0.01` compares one with a pure number. `2 * 3.141592653589793 * f [1/s] * tau [s]` is dimensionless, as a phase should be. A nonzero literal is not undeterminable under this rule, so §4.8.4 consequence 1 does not apply to it.
+**Normative definition (Lean).**
 
-**Check sites.** The two rules are compared site by site. The sites are every equation, initial-condition equation and reaction rate the units checker covers, in every top-level model and reaction system and in every inline subsystem at any depth (a `{ref}` mount once resolved, §4.7):
+- [`Esm.Validity.LiteralRule`](formal/Esm/Validity/Units.lean), [`Esm.Validity.LiteralRule.unit`](formal/Esm/Validity/Units.lean): the two readings of a number.
+- [`Esm.Validity.literalWarnings`](formal/Esm/Validity/Units.lean): a place that passes under the current rule and fails under the
+  other gets the warning `units_dimensionless_literal_mismatch`, once, at its own pointer.
+- [`Esm.Validity.unitSites`](formal/Esm/Validity/Units.lean): the places. They include `initialization_equations`,
+  `constraint_equations`, inline subsystems and mounted ones. A rate is not compared with its
+  stoichiometric order here.
+- [`Esm.Validity.validate`](formal/Esm/Validity/Check.lean): the warning is no error. Validity is decided by the
+  current rule alone.
 
-- each element of a model's `equations` and `initialization_equations`, and of a reaction system's `constraint_equations`, at its own pointer (`/models/<M>/equations/<i>`, `/models/<M>/initialization_equations/<i>`, `/reaction_systems/<S>/constraint_equations/<i>`, `/models/<M>/subsystems/<Sub>/equations/<i>`, …): every operator rule inside either side, and the comparison of the two sides in dimension and scale (§4.8.3). When the left-hand side is `D(x)` taken with respect to an undeclared independent variable, the derivative is undeterminable and the comparison is replaced by the §4.8.4 rule that no time unit can reconcile the two sides when `[x]` divided by the right-hand side's dimension has any axis other than time;
-- each reaction `rate`, at `/reaction_systems/<S>/reactions/<i>` (or under `…/subsystems/<Sub>/`): every operator rule inside the rate expression, typed through its expansion when it is a surviving definition invocation (§9.6.4 rule 2). The rate is not compared with its stoichiometric order (§7.4) here.
+**Also normative (not in Lean).**
 
-The unit environment of a site is its component's own declarations plus the scoped references of §4.8.4, and the undeclared independent variable has the time dimension in seconds (§4.9.1). A site's verdict under a rule is FAIL when that rule finds a provable dimension or scale mismatch anywhere in the site, and PASS otherwise, including when the check is skipped as undeterminable.
-
-**The warning.** Every binding evaluates every site under both rules. Where the dimensionless-literal rule gives FAIL and the current rule gives PASS, a binding MUST emit `units_dimensionless_literal_mismatch` at warning severity, once per site, as a unit warning whose `path` is the site's pointer. Its message names the site's pointer, the bare literals involved where they can be determined (at least the nonzero literals of the site), and the mismatch the dimensionless-literal rule found, which states the unit the check needed. It also points at the repair, `const(value, units "...")` (§4.8.5). A site that the current rule already FAILS gets no warning, because it is already an error.
-
-**Validity is unchanged.** Errors and `is_valid` MUST be decided by the current rule alone: `units_dimensionless_literal_mismatch` never makes a document invalid, and no document changes validity at this stage.
+- Every binding emits the warning at warning severity, as a unit warning. Its message names the site's pointer, the bare literals involved where they can be determined (at least the nonzero literals of the site), and the mismatch the dimensionless-literal rule found, which states the unit the check needed. It also points at the repair, `const(value, units "...")` (§4.8.5).
 
 **A future version of EarthSciAST makes the dimensionless-literal rule the rule.** These warnings then become `unit_dimension_mismatch` errors (§4.8.4), and items 1 and 2 above replace the neutral-literal text of §4.8.3–§4.8.5. An author clears a warning now by writing the unit the literal carries: `T - const(273.15, units "K")`, `P_pa / const(101325, units "Pa/atm")`, `exp(-const(1370, units "K") / T)`. Where a literal really is a pure number and the warning is for the quantity next to it (`dx [m] = 1 / 64`), the left-hand side's unit belongs on a `const` instead: `dx = const(0.015625, units "m")`.
 
@@ -2871,60 +2918,25 @@ Three classes of symbol are in scope in a model's expressions **without appearin
 
 ##### 4.9.1.1 A DECLARATION MUST NOT spell one of them (`reserved_variable_name`)
 
-Two of those three symbols are **globally scoped**: the independent variable and
-`_var` are in scope in every model, resolved **by name**, everywhere. A
-declaration spelled with one of them therefore does not shadow the implicit
-symbol — the implicit symbol shadows *it*, and the declaration becomes
-unreachable. Declaring one is a **hard error** (`is_valid: false`), code
-`reserved_variable_name`.
+The independent variable and `_var` are in scope in every model and are resolved by name.
+A declaration spelled like one of them would be unreachable: every equation that read a
+parameter `t` would silently receive the simulation time instead. So no variable, species
+or parameter may have such a name. The reserved names follow the document: a file that
+calls its independent variable `s` reserves `s` and frees `t`. Spatial coordinate names
+are not reserved; `x` may be an ordinary variable.
 
-**The reserved set is `{ domain.independent_variable (default "t"), "_var" }`**,
-and this section is its normative home: the sibling `reserved_index_symbol`
-rule — which rejects a `faq` binder (a `ranges` key or an `output_idx`
-entry, §4.3.1) spelled with one of these names, for the same reason and with the
-same silent failure mode — uses **this** set, so the two cannot drift apart. It
-follows the *document*: a file that renames its independent variable to `s`
-reserves `s` and **frees** `t`, which is then an ordinary name like any other.
-Spatial coordinate names are **not** in the set:
-`x`, `y`, `lon` resolve as coordinates only in a coordinate position (§11.4), and
-`tests/valid/units_dimensional_analysis.esm` declares `x` as an ordinary position
-variable.
+**Normative definition (Lean).**
 
-**The rule covers the three declaration maps**, and reports at the offending key:
+- [`Esm.Validity.reservedNames`](formal/Esm/Validity/Declarations.lean): the two names.
+- [`Esm.Validity.reservedFindings`](formal/Esm/Validity/Declarations.lean): each declaration that has one, in any component at any
+  depth, mounted ones included.
+- [`Esm.Validity.reservedFindings_eq_nil_iff`](formal/Esm/Validity/Declarations.lean): there is no finding exactly when no component
+  declares a reserved name.
 
-| Site | Pointer |
-|---|---|
-| `models[M].variables` | `/models/<M>/variables/<name>` |
-| an inline SUBSYSTEM's `variables`, at any depth | `/models/<M>/subsystems/<S>/variables/<name>` |
-| `reaction_systems[S].species` | `/reaction_systems/<S>/species/<name>` |
-| `reaction_systems[S].parameters` | `/reaction_systems/<S>/parameters/<name>` |
+**Also normative (not in Lean).**
 
-All three declare symbols of the assembled system — a species and a reaction
-parameter become symbols of the derived ODE system exactly as a `variables` entry
-does (§7.4) — so all three collide identically. A subsystem is a model (§4.7),
-so its `variables` map is a declaration map like any other and a checker MUST
-recurse into every inline subsystem — a MOUNTED subsystem is the shape issue
-#200 was reported in, and a `ref` mount has been spliced in by the time
-structural validation runs.
-
-**Why a hard error and not a warning.** The three things this cost in practice
-are the whole argument, and the third is why the severity is not negotiable
-(reported as issue #200, from a WRF-Fire fuel-moisture component that declared
-its fuel time-lag constant as `t`):
-
-1. the document **validated**;
-2. built bare, the model reported the observed as having *no defining
-   expression* — a diagnostic about the wrong thing;
-3. built with a subsystem mounted, every equation that read `t` **silently
-   received the simulation time instead of the declared quantity**, so
-   `log(t)` was `-inf` at `t = 0` and every number downstream was finite,
-   plausible and wrong.
-
-Silence is the failure mode §4.8.4 and §4.9.5 already refuse to accept elsewhere,
-and it is deterministic and statically decidable here: the collision is visible in
-the declaration map alone. Nothing an author wants is lost by rejecting — a
-declared name is the author's free choice, so the fix is to spell it anything
-else.
+- The sibling rule `reserved_index_symbol` refuses a `faq` binder (a `ranges` key or an
+  `output_idx` entry, §4.3.1) spelled with one of these same names.
 
 **Why the schema does not enforce it.** The reserved name is the *value of
 another field* (`domain.independent_variable`), which JSON Schema cannot
@@ -2961,63 +2973,68 @@ at load, in every binding, before any build sees it.
 
 ##### 4.9.1.3 A component or variable key MUST NOT contain `.` (`dotted_declaration_key`)
 
-A scoped reference is split on `"."` and walked one segment at a time (§4.6,
-§4.9.2), so a segment can never contain a `.`. A key that does could not be
-reached by the walk, and could collide with a path the walk does reach (a
-top-level model `A.B` declaring `c` against model `A`'s subsystem `B` declaring
-`c`). A key of a map whose keys are walked by scoped references MUST NOT
-contain `.`: the top-level `models`, `reaction_systems` and `coupling_roles`,
-and each component's `subsystems`, `variables`, `species` and `parameters`.
-`validate()` reports each such key as `dotted_declaration_key` at the key's
-pointer (`/models/A.B`, `/models/M/variables/x.y`), and a build refuses the
-document with the same code. The schema enforces the rule as well, through
-`$defs/ComponentKey`. The other declaration maps of §4.9.1.2 are not walked by
-scoped references and keep their dotted names: an import's `prefix` writes
-`coarse.x` into `index_sets` and `operators` (§9.7.7), and a mount writes
+A scoped reference is split on `"."` and walked one segment at a time (§4.6, §4.9.2). A
+key with a `.` could not be reached by the walk, and could collide with a path that the
+walk does reach: a top-level model `A.B` declaring `c`, beside model `A`'s subsystem `B`
+declaring `c`. Maps that references do not walk keep their dotted names: an import's
+`prefix` writes `coarse.x` into `index_sets` and `operators` (§9.7.7), and a mount writes
 `Host.scale` into the flattened `operators` registry (§9.6.4).
+
+**Normative definition (Lean).**
+
+- [`Esm.Validity.walkedMaps`](formal/Esm/Validity/Declarations.lean): the maps whose keys references walk.
+- [`Esm.Validity.keyFault`](formal/Esm/Validity/Declarations.lean), [`Esm.Validity.keyFindings`](formal/Esm/Validity/Declarations.lean): which keys are refused, each at its own pointer.
+- [`Esm.Validity.nameFindings_eq_nil_iff`](formal/Esm/Validity/Declarations.lean): a document passes the rules of §4.9.1.3–§4.9.1.6
+  exactly when its names can be walked.
+
+**Also normative (not in Lean).**
+
+- A build refuses the document with the same code. The schema enforces the rule as well, through `$defs/ComponentKey`.
+
 `tests/invalid/dotted_declaration_key_model.esm` and
 `tests/invalid/dotted_declaration_key_variable.esm` pin the two forms.
 
 ##### 4.9.1.4 A model and a reaction system MUST NOT share a key (`duplicate_component_key`)
 
-The first segment of a scoped reference is looked up in the top-level `models`
-map or the top-level `reaction_systems` map (§4.6), so the two maps form one
-namespace. A key that appears in both MUST be refused at load: with model `X`
-declaring `u` and reaction system `X` declaring `c`, the walk could not tell
-which `X` the reference `X.c` starts from. `validate()` reports the collision
-as `duplicate_component_key` at the reaction system's pointer
-(`/reaction_systems/X`), and a build refuses the document with the same code.
-Within one map the keys are distinct already, because a JSON object holds one
-value per key; the same holds for each component's `subsystems` map, so with
-this rule the keys the walk looks up are distinct at every level.
-`tests/invalid/duplicate_component_key.esm` pins the rule.
+A scoped reference starts in the top-level `models` or `reaction_systems` map (§4.6), so
+the two maps are one namespace. With a model `X` declaring `u` and a reaction system `X`
+declaring `c`, nothing says which `X` the reference `X.c` starts from.
+
+**Normative definition (Lean).**
+
+- [`Esm.Validity.sharedKeyFindings`](formal/Esm/Validity/Declarations.lean): the collision, reported at the reaction system.
+
+**Also normative (not in Lean).**
+
+- A loader and a build refuse the document with the same code. `tests/invalid/duplicate_component_key.esm` pins the rule.
 
 ##### 4.9.1.5 The independent variable MUST NOT contain `.` (`dotted_independent_variable`)
 
-`domain.independent_variable` names the implicit time symbol every model reads
-by name (§4.9.1, §4.9.1.1). Flattening names each declaration by its dotted
-path (§10.7), so every flat name of a declared variable contains a `.`. An
-independent variable spelled with a `.` could equal one of those flat names:
-with `independent_variable: "A.x"` and model `A` declaring `x`, inside `A` the
-name `x` is the variable and `A.x` is time, yet both flatten to `A.x`, and the
-flattened system can no longer tell them apart. The independent variable is
-therefore an identifier and MUST NOT contain `.`. A loader refuses such a
-document, `validate()` reports it as `dotted_independent_variable` at
-`/domain/independent_variable`, and a build or flatten refuses the document
-with the same code. The schema enforces the rule as well, through a pattern on
-`independent_variable`. `tests/invalid/dotted_independent_variable.esm` pins
-the rule.
+Flattening names each declaration by its dotted path (§10.7), so an independent variable
+with a `.` could spell one of those names. With `independent_variable: "A.x"` and model `A`
+declaring `x`, both the variable and time would flatten to `A.x`.
+
+**Normative definition (Lean).**
+
+- [`Esm.Validity.timeNameFindings`](formal/Esm/Validity/Declarations.lean): the refusal, at `/domain/independent_variable`.
+
+**Also normative (not in Lean).**
+
+- A loader, a build and a flatten refuse the document with the same code. The schema enforces the rule as well, through a pattern on `independent_variable`. `tests/invalid/dotted_independent_variable.esm` pins the rule.
 
 ##### 4.9.1.6 A walked key MUST NOT be empty (`empty_declaration_key`)
 
-A key of a map listed in §4.9.1.3 is a segment of a scoped path, and the empty
-string is not a usable segment: a reference to a variable of a model keyed `""`
-would have to begin with `.`, and a variable keyed `""` would make its owner's
-path end in `.`. Such a key MUST NOT be empty. `validate()` reports each empty
-key as `empty_declaration_key` at the key's pointer (`/models/`, whose last
-reference token is the empty key), and a loader and a build refuse the document
-with the same code. The schema enforces the rule as well, through
-`$defs/ComponentKey`. `tests/invalid/empty_declaration_key.esm` pins the rule.
+The empty string is not a usable segment of a scoped path: a reference to a variable of a
+model keyed `""` would have to begin with `.`.
+
+**Normative definition (Lean).**
+
+- [`Esm.Validity.keyFault`](formal/Esm/Validity/Declarations.lean), [`Esm.Validity.keyFindings`](formal/Esm/Validity/Declarations.lean): the refusal, for the maps of §4.9.1.3. The pointer
+  ends with the empty key, as in `/models/`.
+
+**Also normative (not in Lean).**
+
+- A loader and a build refuse the document with the same code. The schema enforces the rule as well, through `$defs/ComponentKey`. `tests/invalid/empty_declaration_key.esm` pins the rule.
 
 #### 4.9.2 Scoped references are ARBITRARY DEPTH
 
@@ -3049,7 +3066,7 @@ The check is **unknowns vs equations**, not *ODE states vs time-derivative equat
 
 **Where the balance is checked (Q-134 ruling 2026-12-21).** The count is made at two layers, over two different systems.
 
-1. **At validate, per model.** For each top-level model, `validate()` counts the unknowns the model declares, together with those its inline subsystems declare at every depth, against the non-`ic` equations the model and those subsystems hold. A subsystem is counted with its top-level model, not on its own, because a parent may write an equation for a subsystem's unknown (`D(Sub.x) ~ …`) and the two only balance together. An arrayed unknown (item 2) counts as one unknown, and all the equations that write it (a whole-variable equation, element equations, region equations) count as one equation between them, so an interior stencil written with one equation per boundary is not three equations' worth; whether they cover it exactly once is checked at flatten, where the extents are known. A reaction system, top-level or a subsystem, is not counted: the equations it lowers to are derived one per species it emits an equation for (esm-libraries-spec §4.6.1), so it contributes nothing to either side. An equation counts for the model that holds it, whichever model's unknown it defines, so an equation for another top-level model's unknown (`D(Other.x) ~ …`) is no finding here when the counts agree, and it is flatten (item 2) that refuses a system such an equation leaves with a conflict or without a balance. Two kinds of model are not checked here, because their equations only balance after composition: a model that a `coupling` entry names in `systems`, `from` or `to` (by its first segment), and an operator model (§6.4), one whose equations mention `_var`. A mismatch is reported as `equation_count_mismatch` at `/models/<M>`, with `details` `unknowns` (the unknowns as paths relative to the model, `x` or `Sub.x`, sorted), `equations` (the count) and, when some unknown is the target of no equation, `missing_equations_for` (sorted). Only those three fields exempt a model (Q-153 ruling 2026-12-21): a model named only by a `coupling_import` `bind`, a `callback`, an `operator_apply` or an event target is still checked, since none of those supplies equations for its unknowns.
+1. **At validate, per model.** `validate()` counts each top-level model together with its inline subsystems, because a parent may write an equation for a subsystem's unknown. A model whose equations only balance after composition is not checked: one that a coupling entry names in `systems`, `from` or `to`, and an operator model (§6.4). The definitions are below.
 2. **At flatten, over the whole flattened system.** Flattening (§10.7) checks the composed system once, after every coupling entry has been applied: the non-`ic` equations of the flattened system against its unknowns, where a reaction-system species that no flattened equation targets (by a `D(X)` or a bare `X` left-hand side) is not counted. Such a species is the inert or catalyst case of esm-libraries-spec §4.6.1: no equation is derived for it, the flattened system leaves it unconstrained on purpose, and the backend holds it (or refuses the system) as that section says, so it is not a balance defect. A flatten MUST refuse a mismatch with `equation_count_mismatch`, naming both counts and the unknowns no equation targets. A build that refuses the system for a more specific reason found in the same pass (an initialization equation that reads a state, `ic_reads_state`, §11.4.2, or an unknown defined twice, CONFORMANCE §5.52) reports that reason rather than the count, since the count's mismatch is then only its symptom; and a build that removes equations on purpose (`esm_problem`'s `strip`, API_SPEC.md §5.8) counts the document before stripping, not after. An unknown is **arrayed** here when it declares a `shape`, when the pointwise lift (§10.5) gave it one, or when some equation writes it element by element (a left-hand side containing `index` or `faq`), since a document may write an array without declaring its shape. An arrayed unknown counts as one unknown, and the equations that write it as one equation, **when their left-hand sides cover its index space exactly once** (Q-149 ruling 2026-12-21):
 
    - *The region an equation writes.* A whole-variable left-hand side (`u`, `D(u)`) writes every element. `index(u, k₁, …, kₙ)` (or its `D`) with every subscript an integer literal writes that one element. A `faq` whose `expr` is such a target writes a box: each subscript is an output index `s` of the `faq`, or `s + c` / `s - c` with `c` an integer literal, the output indices are distinct, and each ranges over `[start, stop]`, over `[start, step, stop]` with a nonzero step, or over a declared `interval` index set `{ "from": … }` without `of`, which is `[1, size]`. The bounds and the step are integers in a flattened document, so the elements written are known: along that axis, the subscript `s + c` writes the indices `start + c, start + step + c, …` as far as `stop + c`. A stepped range therefore writes only every `step`-th index of its extent (Q-149, amended 2026-12-23).
@@ -3063,39 +3080,47 @@ The check is **unknowns vs equations**, not *ODE states vs time-derivative equat
 
 For a document with no reaction systems and no coupling entries, a successful flatten preserves the sum of the per-model counts (the namespacing property `P-flatten-balance-is-per-model-sum` in `formal/`). The region-cover check can still refuse an uncoupled document whose counts agree, for example when its region equations leave a gap. The flatten-time count also catches imbalances introduced by composition.
 
+**Normative definition (Lean).**
+
+- [`Esm.Validity.balanceFindings`](formal/Esm/Validity/Balance.lean): which models are checked, and the finding with its details.
+- [`Esm.Validity.count`](formal/Esm/Validity/Balance.lean): what is counted. All the equations that write one array count as one.
+- [`Esm.Validity.coupledComponents`](formal/Esm/Validity/Balance.lean), [`Esm.Validity.Component.isOperator`](formal/Esm/Validity/Sites.lean): the models that are not checked.
+- [`Esm.Validity.Scope.writers`](formal/Esm/Validity/Cycles.lean): an equation that mentions `ic` is not counted.
+
+They state item 1. Item 2, the check at flatten, is the prose above.
+
 #### 4.9.5 Reference integrity applies to EVERY expression-bearing field
 
-A checker MUST resolve the free symbols of **every** Expression in the document, wherever it appears — not only the ones in `equations`. This is pinned because it was false in every binding: the reference-integrity walkers descended `models[*].equations` (and reaction `rate`) and **nothing else**, so an undefined name anywhere else in the document was invisible to all five. Thirteen fields carry an Expression; eleven of them were unchecked.
+Every free name of every expression must name something, wherever the expression is: in an equation, a bound, a guess, an event, an update rule, a reaction rate, a test or a coupling entry. An undeclared name that is meant as a forcing field is indistinguishable from a typo, so such a field is declared as a `parameter` with the `update` that supplies it (§5.4).
 
-| Expression-bearing field | JSON Pointer of the defect | Code |
+Illustration:
+
+| Expression | Code of an undeclared name | Pointer |
 |---|---|---|
-| `models[M].equations[i].{lhs,rhs}` | …`/equations/i/rhs` | `undefined_variable` |
-| `models[M].variables[v].update.{when,expression}` | …`/variables/v/update/expression` | `undefined_variable` |
-| `models[M].guesses[v]` | …`/guesses/v` | `undefined_variable` |
-| `models[M].variables[v].{lb,ub}` (reference or expression form, §6.3.2; every free reference of an expression bound) | …`/variables/v/lb` | `undefined_variable` |
-| `models[M].initialization_equations[i].{lhs,rhs}` | …`/initialization_equations/i/rhs` | `undefined_variable` |
-| `models[M].continuous_events[i].conditions[j]` | …`/continuous_events/i/conditions/j` | `undefined_variable` |
-| `models[M].continuous_events[i].{affects,affect_neg}[j].rhs` | …`/affects/j/rhs` | `undefined_variable` |
-| `models[M].discrete_events[i].trigger.expression` | …`/discrete_events/i/trigger/expression` | `undefined_variable` |
-| `models[M].discrete_events[i].affects[j].rhs` | …`/discrete_events/i/affects/j/rhs` | `undefined_variable` |
-| `models[M].tests[i].assertions[j].reference` | …`/tests/i/assertions/j/reference` | `undefined_variable` |
-| `reaction_systems[S].reactions[i].rate` | …`/reactions/i/rate` | `undefined_parameter` |
-| `reaction_systems[S].constraint_equations[i].{lhs,rhs}` | …`/constraint_equations/i/rhs` | `undefined_variable` |
-| `reaction_systems[S].{continuous_events,discrete_events}[i]` (every field the `models` rows above list) | …`/discrete_events/i/trigger/expression` | `undefined_variable` |
-| `reaction_systems[S].tests[i].assertions[j].reference` | …`/tests/i/assertions/j/reference` | `undefined_variable` |
-| `models[M].variables[v].update.from.unit_conversion` | …`/variables/v/update/from/unit_conversion` | `undefined_variable` |
-| `coupling[i].connector.equations[j].expression` | …`/connector/equations/j/expression` | `unresolved_scoped_ref`; a bare name other than a loop symbol the expression binds or the independent variable: `undefined_variable` (§10.3) |
-| `coupling[i].transform` (Expression form) | `/coupling/i/transform` | `unresolved_scoped_ref`; a bare name other than a loop symbol the transform binds or the independent variable: `undefined_variable` (§10.4) |
+| an equation's right-hand side | `undefined_variable` | `/models/M/equations/0/rhs` |
+| a reaction's rate | `undefined_parameter` | `/reaction_systems/S/reactions/0/rate` |
+| any, for a name with a `.` | `unresolved_scoped_ref` | that of the expression |
 
-**The set of DECLARATION sites must be complete, or this rule turns into false REJECTS.** A name resolves if it is declared in `models[M].variables`, is a species of a reaction system, is bound by an enclosing construct (a `faq`/`integral` index or bound `var`, a `dim` name), **or is injected by a `callback` coupling entry — `coupling[i].config.callback_variables[j].name` IS a declaration site.** And there are **no bare/undeclared names**: a forcing field delivered by the host at runtime MUST still be declared — as a `parameter` carrying the `update` that supplies it (§5.4). An undeclared forcing name is indistinguishable from a typo — which is exactly the false negative this section closes — so the escape hatch cannot coexist with the rule.
+**Normative definition (Lean).**
 
-**And within an Expression, the walk MUST descend every child field, not just `args`.** An `ExpressionNode` carries seven further Expression-valued children: `expr`, `filter`, `key` (`faq`), `lower`, `upper` (integral bounds), `values` (makearray) and `bindings` (apply_operator). A hand-rolled walker that recurses `args` alone misses an undefined name in any of them *even inside an equation*. (`ranges` and `regions` carry load-time metaparameter/index expressions rather than runtime variable references, and are a separate concern — §9.7.6.)
+- [`Esm.Validity.Component.sites`](formal/Esm/Validity/Sites.lean), [`Esm.Validity.Declared.sites`](formal/Esm/Validity/Sites.lean), [`Esm.Validity.Component.eventSites`](formal/Esm/Validity/Sites.lean): the places of a
+  component, the same for a model and a reaction system.
+- [`Esm.Validity.referenceFindings`](formal/Esm/Validity/Tests.lean): the references of inline tests.
+  [`Esm.Validity.connectorFindings`](formal/Esm/Validity/Coupling.lean): the expressions of coupling entries
+  (§10.3, §10.4).
+- [`Esm.Scoping.children`](formal/Esm/Scoping/Expressions.lean), [`Esm.Scoping.freeNames`](formal/Esm/Scoping/Expressions.lean): the parts of a
+  node that hold expressions, and the names that are free in one.
+- [`Esm.Validity.Scope.resolves`](formal/Esm/Validity/Names.lean): what a name may name: a declaration, time, a coordinate, a name
+  that a `callback` entry injects, or `_var`.
+- [`Esm.Validity.nameFindingsAt`](formal/Esm/Validity/Names.lean), [`Esm.Validity.SiteKind.code`](formal/Esm/Validity/Names.lean): the error, its code and its place.
+- [`Esm.Validity.nameFindingsAt_eq_nil_iff`](formal/Esm/Validity/Names.lean): an expression has no finding exactly when each of
+  its free names names something.
+
+**Also normative (not in Lean).**
 
 **`join` is the mixed case, and the distinction is load-bearing.** A `join` clause holds no Expression children at all — it is an object of plain strings — so the walk above has nothing to descend into there. But those strings are **not** structural metadata: an `overlap` clause's `src_env` / `tgt_env` name const-array **factor variables**, and an `on` key column MAY name a declared component-local buffer. They are variable references that merely happen to be *encoded as strings*; they resolve against the same variable registry every other reference does, and flattening therefore dot-namespaces them under a declared-local gate — normatively, **CONFORMANCE_SPEC §5.5.6**. What keeps them out of *this* section's undefined-name rule is not that they are non-references but that an `on` column is **polymorphic**: a loop symbol bound by the enclosing `ranges`, a document-scoped index set (§9.7.5), or a declared local variable — and only the last of the three lives in the variable namespace. Handing every join string to the free-symbol walk would therefore manufacture false rejects, which is precisely the failure mode this section exists to prevent. A binding MAY diagnose a join name that resolves nowhere, but it must do so against the variable **and** index-set registries under that gate, not through this walk.
 
-The rule is one sentence — *resolve the free symbols of every Expression* — and the way to satisfy it is one shared traversal (a `mapChildren`/`forEachChild` combinator over the node's Expression-valued fields), used by every pass. Every binding that hand-rolled a per-pass walker grew this hole, and grew it in a different place. `tests/invalid/undefined_variable_in_*.esm` and `tests/invalid/unresolved_scoped_ref_in_*.esm` pin one fixture per field, container and sidecar alike.
-
-**A site carries the same code on a reaction system as on a model.** A reaction system's constraint equations, events and inline-test references are the same sites as a model's, so an undefined name in one is `undefined_variable`, never `undefined_parameter`. Only a reaction `rate` reports `undefined_parameter`. `tests/invalid/undefined_variable_in_reaction_system_*.esm` pin the four reaction-system sites: a test reference, a constraint equation, a discrete event trigger and a continuous event condition.
+`tests/invalid/undefined_variable_in_*.esm` and `tests/invalid/unresolved_scoped_ref_in_*.esm` pin one fixture per field.
 
 **And the duty is the EVALUATOR's too, not only the validator's.** A binding that
 resolves free symbols correctly in `validate` and then evaluates an unresolvable
@@ -3117,43 +3142,47 @@ here because it was violated twice on the same route by two different names.
 
 #### 4.9.6 An observed dependency cycle (`observed_cycle`)
 
-An **observed** unknown is *defined* by the RHS of the equation whose LHS names it (§6.3.1), so a model's observed definitions induce a dependency graph over the observed names: `V → W` whenever `W` occurs free in `V`'s defining RHS and `W` is itself an observed of the same model. A **cycle** in that graph — `wscale → gamfac → hpbl → wscale` — means no evaluation order satisfies every definition. Every binding MUST reject it, with diagnostic `observed_cycle`, and the diagnostic MUST **name the observeds on the cycle**.
+An **observed** unknown is *defined* by the right-hand side of the equation that names it on the left (§6.3.1), so the definitions of a model make a graph: each observed unknown reads others. A cycle in it, such as `wscale → gamfac → hpbl → wscale`, has no order of evaluation. It can be decided from the equations alone, so it is a hard error of validation, and the message names the unknowns on the cycle.
 
-This is a **structural** check, not a build-time one: the graph is a function of the equations alone — no shapes, no values, no solver — so it is decided in `validate`, at the same layer as `undefined_variable` and `equation_count_mismatch`, and it is a **hard error** on the same grounds every other provable conflict in this section is (§4.8, "provable mismatch"). A binding MAY *additionally* fail its build; it MUST NOT rely on the build to be the only place this is caught.
+A recurrence (§4.3.1.1, §4.3.1.2) is not a cycle: an array that reads its own earlier elements through `index` orders the elements of one array. The exemption asks only whether the definition could be a recurrence, not whether it is a well-founded one, so that an ill-founded one gets its own error (`recurrence_not_wellfounded`).
 
-**Naming the cycle is the requirement, not a nicety.** A binding whose build tolerates the cycle and proceeds will materialize the observeds in some order and then read one that has no value yet — and the name it reports is whichever the walk reached first, which is typically an observed that is declared, referenced and defined perfectly well. That is what this diagnostic replaces: a report against an innocent variable, from a stage that had already lost the information needed to say what was actually wrong.
+**Normative definition (Lean).**
 
-**The recurrence self-edge is not one of these edges.** A §4.3.1.1 recurrence **candidate** — an array-shaped unknown with at least one `index` self-read in its own defining RHS — has its self-edge `V → V` dropped from this graph, because a causal self-read is an *ordering within* one variable rather than a dependency between two. The exemption is gated on **candidacy**, never on the well-foundedness verdict (CONFORMANCE_SPEC §5.19.5): gating on the verdict makes an ill-founded self-read non-exempt, so this check fires first and the `recurrence_not_wellfounded` / `recurrence_unsupported_form` diagnosis is never reached. Equally, it is gated on candidacy rather than on "is this a self-edge at all": a scalar `x ~ x + 1`, or a bare `s ~ s + 1` over an array, has no axis to fold along, can never be a recurrence, and IS a cycle of length one — `observed_cycle` names it.
+- [`Esm.Validity.classify`](formal/Esm/Validity/Cycles.lean): which unknowns are observed.
+- [`Esm.Validity.Scope.observedGraph`](formal/Esm/Validity/Cycles.lean), [`Esm.Validity.Scope.readsOf`](formal/Esm/Validity/Cycles.lean): the graph. A name passed to a definition
+  (`bindings`) is a read like any other.
+- [`Esm.Validity.dropRecurrences`](formal/Esm/Validity/Cycles.lean): which edges a recurrence candidate does not count.
+- [`Esm.Validity.cyclesOf`](formal/Esm/Validity/Cycles.lean): the search, in an order that makes every binding name the same cycle.
+- [`Esm.Validity.cycleFindings`](formal/Esm/Validity/Cycles.lean): one finding for each component, at the component, with the cycle
+  as a path whose first name is repeated at the end.
 
-**The two walks must see the same tree.** The edge set is built from the free symbols of the defining RHS, which §4.9.5 requires to descend *every* Expression-valued child field — `bindings` and `axes` included. A binding whose *candidacy* walk descends a smaller set than its *edge* walk has a self-read that is visible as an edge and invisible as a candidate, and it will reject a legal recurrence as a cycle of length one. This is reachable rather than theoretical: `apply_operator` carries its call-site arguments in `bindings`, and from `esm: 0.9.0` a reference survives to validation uninlined (§9.6.4 rule 2), so a self-read bound to a definition parameter (`twice(v = s[k−1])`) arrives still wrapped. The fix is to widen the *walk*, never the *rule* — the exemption stays "an array-shaped unknown with at least one `index` self-read in its own defining RHS", which is still narrower than "reads its own name". Narrowing the edge walk instead is wrong: a definition binding naming a *different* observed is a real dependency once the application expands.
+**Also normative (not in Lean).**
 
-**Recurrence groups are exempt the same way.** Every edge between two members of a §4.3.1.2 recurrence group **candidate** — a strongly connected component of two or more array-shaped observeds whose internal edges are all carried by `index` reads — is dropped from this graph, gated on candidacy for the same reason. A component with a scalar member, or one held together by bare reads, is no candidate and is reported here.
-
-**Reporting.** The pinned pair is `(observed_cycle, /models/<M>)` — a cycle belongs to no single equation, so it pins at the model, exactly as `equation_count_mismatch` does. The `details` object carries `cycle`, the path in traversal order with the entry node repeated to close it (`["wscale", "gamfac", "hpbl", "wscale"]`); this is a **path**, not one of the §7.1.0 name lists, so it is ordered semantically rather than lexicographically. A binding reports **one** cycle per model. The traversal MUST be deterministic — sorted roots, sorted successors, both in Unicode code-point order as in §4.9.7 — so a binding names the same cycle on every run; `details.cycle` and the prose, as everywhere else, are not pinned across bindings (CONFORMANCE_SPEC §5.19.5).
+- A binding MAY *additionally* fail its build; it MUST NOT rely on the build to be the only place this is caught.
+- `details.cycle` and the prose of the message are not pinned across bindings (CONFORMANCE_SPEC §5.19.5).
 
 A cycle among observeds is distinct from `circular_dependency` (§4.9.7), which is the same cycle when it crosses a model or subsystem boundary, and from `E_NONTRIVIAL_DAE`, which is what a trivial-DAE-only binding reports when residual algebraic equations survive symbolic factoring. `observed_cycle` fires earlier than either and says which names are involved.
 
 #### 4.9.7 A cross-model dependency cycle (`circular_dependency`)
 
-Models read each other's variables through scoped references (§4.6). Most such reads order nothing. A state's value is an input of every right-hand-side evaluation: it is known before anything is computed, so reading it never requires anything else to be evaluated first. A parameter's value is likewise given (by `default`, or by an `update` applied between evaluations). Only an **observed** unknown (§6.3.1) is computed during an evaluation, from its defining equation, so only a read inside an observed's definition can order two computations. `circular_dependency` is §4.9.6 extended across scope boundaries: the same graph, built over the whole document instead of one model.
-
-**The graph.** The nodes are the observed unknowns (§6.3.1) of every model in the document, top-level models and their subsystems at every depth, each named by its full scoped name (`ModelA.a`, `ModelB.Sub.c`). There is an edge `V → W` whenever `W` occurs free in `V`'s defining RHS (the same walk as §4.9.6, descending every Expression-valued child field) and that reference resolves to an observed unknown. A reference resolves as §4.6 says ("References inside a component"), in `V`'s own model or subsystem: a bare name is its own, a dotted name whose first segment is one of its own subsystem keys is relative to it, and any other dotted name is a top-level system path. This applies equally to the scoped name under a `D(·, t)` that makes an unknown a state. Everything else is not a node, so a read of it is not an edge:
-
-- **ODE states**: an unknown its own model's `ode_states` (§6.3.1) returns, and also one that an equation of another model puts under `D(·, t)` on its left-hand side through its scoped name.
-- **Parameters**, and the species and parameters of a reaction system.
-- **Algebraic unknowns** (§6.3.1). An algebraic unknown is constrained only implicitly, so it has no defining RHS and no order to impose; a loop through one is a coupled algebraic system, solved simultaneously, and a binding that cannot solve it reports `E_NONTRIVIAL_DAE`.
-- An unknown with **no equation at all**, including one supplied through a coupling `variable_map` alias. A `variable_map` alias is not an edge.
-- A reference that resolves to no declared variable (`unresolved_scoped_ref` reports that).
-
-The recurrence self-edge is dropped exactly as in §4.9.6. Subsystems included by reference (§4.7) are part of the graph once resolved; the check runs over the resolved document.
-
-**What is reported.** A cycle in this graph means the observeds on it are defined in terms of each other, so no order of evaluation computes them. A cycle whose nodes all lie in one model or one subsystem is that model's `observed_cycle` (§4.9.6). A cycle that crosses a scope boundary (two top-level models, or a model and one of its subsystems) is `circular_dependency`. Two models whose observeds read each other (`ModelA.a ~ 0.1 · ModelB.b`, `ModelB.b ~ 0.1 · ModelA.a`; `tests/invalid/circular_coupling.esm`) are refused. These are valid:
+Models read each other's variables through scoped references (§4.6). Most such reads order nothing: a state or a parameter has its value before anything is computed. Only an observed unknown is computed during an evaluation, so only a read inside an observed unknown's definition orders two computations. `circular_dependency` is the cycle of §4.9.6 when it crosses from one component into another: two top-level models, or a model and one of its subsystems. Two models whose observed unknowns read each other are refused (`tests/invalid/circular_coupling.esm`). These are valid:
 
 - two models whose state equations read each other's states (`tests/valid/cross_model_state_reads.esm`);
 - a state equation that reads another model's observeds whose definitions read that state, the per-component shape a flattened model is written back as (`tests/valid/cross_model_mixing_observed_state_cycle.esm`);
 - two models each of whose observeds read an observed of the other, where no chain of definitions closes (`tests/valid/cross_model_observed_reads_no_loop.esm`: `ModelM.c` reads `ModelN.d`, and `ModelN.b` reads `ModelM.a`, which reads only the state `ModelM.x`). The models depend on each other in both directions, but no variable does.
 
-**Reporting.** The pinned pair is `(circular_dependency, /models)`. The `details` object carries `cycle`, the scoped names on the cycle in traversal order with the entry node repeated to close it (`["ModelA.a", "ModelB.b", "ModelA.a"]`). The traversal is pinned so that every binding names the same cycle: a depth-first search with roots in lexicographic order of scoped name and each node's successors in lexicographic order, comparing by Unicode code point (so `ModelN.Sub.c` sorts before `ModelN.a`), never locale-aware; the first back edge `V → W` closes the cycle from `W` along the search path to `V` and back to `W`. A back edge whose cycle lies in one scope is skipped (that cycle is the `observed_cycle` above) and the search continues. Skipping same-scope back edges can hide a cross-scope cycle that shares nodes with one: if `ModelA.a → ModelA.b → ModelA.a` closes first, `ModelA.a → ModelB.c → ModelA.b → ModelA.a` may then be reached only through edges the search has already finished. That is acceptable, because a back edge is skipped only when the document already has an `observed_cycle`, so it is refused either way. A document with no `observed_cycle` and a cycle in this graph always reports `circular_dependency`. A binding reports **one** `circular_dependency` per document. Each binding reports it in `validate`; a binding MAY also refuse such a document at load, as the Rust and Python bindings do.
+**Normative definition (Lean).**
+
+- [`Esm.Validity.Scope.observedGraph`](formal/Esm/Validity/Cycles.lean): the graph of the whole document. An unknown that an
+  equation of any component puts under `D` is a state, not a node.
+- [`Esm.Validity.cyclesOf`](formal/Esm/Validity/Cycles.lean): the search, from roots and successors in code-point order.
+- [`Esm.Validity.cycleFindings`](formal/Esm/Validity/Cycles.lean): a cycle inside one component is its `observed_cycle`; the first
+  that leaves its component is `circular_dependency`, once, at `/models`.
+
+**Also normative (not in Lean).**
+
+- An algebraic unknown (§6.3.1) has no definition, so a loop through one is a coupled algebraic system, and a binding that cannot solve it reports `E_NONTRIVIAL_DAE`.
+- Each binding reports the cycle in `validate`; a binding MAY also refuse such a document at load, as the Rust and Python bindings do.
 
 ## 5. Events
 
@@ -6490,12 +6519,12 @@ Bindings MUST emit the following stable diagnostic codes (cross-language uniform
 | `makearray_region_out_of_range` | A non-empty `makearray` region on the expanded, metaparameter-folded form has `start < 1` on some axis (§4.3.2): positions are absolute and 1-based, so the region names positions the assembled array does not have. Checked where and when `makearray_region_inverted` is, with the same discharge for bounds still carrying open metaparameter expressions; an inverted pair is reported as `makearray_region_inverted`, and an empty region is not checked. |
 | `invalid_broadcast_fn` | A `broadcast` node's `fn` is absent, does not name a scalar operator, or is applied to an argument count that operator's §4.2 arity does not admit (§4.3.4). `broadcast` is the one op whose OPERATOR is carried as data, so no `op`-keyed check reaches it, and an unchecked `fn` is discarded silently rather than failing. Loading MUST fail. |
 | `join_key_kind` | A `join.on` key that names a range over a `kind: "ragged"` or `kind: "derived"` index set directly — the range symbol, or the index set's name (CONFORMANCE_SPEC §5.5.8). A ragged position repeats across parent rows and a derived position is not its member, so neither has one agreed key value per position. A declared data column over such a range, such as a derived set's `member_factor`, is not refused: it compares its stored values. Reported by `validate()` in every binding at the containing expression field; an evaluating binding's build refuses the same document with the same code. Fixtures: `tests/invalid/faq/build_time/join_key_kind_*.esm`. |
-| `ragged_values_not_gathered` | A `faq` that is not a value-invention node ranges over a `kind: "ragged"` index set, but its body (`expr` / `filter`) never reads that set's `values` array (§4.3.1 "Ragged ranges"). The range binds the position `k ∈ 1..offsets[parent]`, not a member, so the body reads positions where members were meant. Reported by `validate()` in every binding at the containing expression field. Not decided for a body holding an `apply_operator` reference, nor for a set the document does not declare. |
-| `duplicate_node_id` | Two or more expression nodes in one document carry the same `id` (§4.7: `id` is unique per document, because `from_faq` resolves at document scope). A load-time error reported by `validate()` in every binding at the pointer of every node carrying the duplicated `id`, with the `id` in the details. Fixture: `tests/invalid/duplicate_node_id.esm`. |
+| `ragged_values_not_gathered` | A `faq` ranges over a `kind: "ragged"` index set and never reads that set's `values` array (§4.3.1 "Ragged ranges"). Defined in CONFORMANCE_SPEC §7.1. |
+| `duplicate_node_id` | Two expression nodes of a document have one `id` (§4.7). `id` is unique per document, because `from_faq` resolves at document scope. Defined in CONFORMANCE_SPEC §7.1. |
 | `faq_bare_array_operand` | A `faq`'s `expr` or `filter` reads a variable declared with a non-empty `shape` by bare name in an elementwise position (§4.3.1 "Shaped variables inside a `faq` are read through `index`"). The node names its axes by its range symbols, so the read must be `index(v, i, …)`. Reported by `validate()` in every binding at the containing expression field, on the authored equations of every model and inline subsystem, where a definition application is opaque; refused at build by every evaluating binding on the flattened, definition-expanded system after the §9.6.11 elementwise lift, against declared and inferred shapes. A loop symbol of the node or an enclosing node shadows the declaration; an observed or recurrence definition's own variable is left to `recurrence_not_wellfounded` / `observed_cycle`, a derivative's is not. |
 | `faq_array_body` | A `faq` with no output index has an array in an elementwise position of its `expr` or `filter`: a computed or literal array, of one element included, or a definition application that is one (§4.3.1 "Arrays inside a `faq` are read at the cell"). Nothing says which element an index tuple reads, so the read must be `index(array, i, …)`. Refused at build by every evaluating binding on the definition-expanded system; `validate()` need not report it. A shaped variable read by bare name is `faq_bare_array_operand`. |
-| `output_index_without_range` | A `faq`'s `output_idx` names a symbol with no `ranges` entry (§4.3.1), and the node has neither a `key` nor `distinct`, which make an axis of the values they find. Nothing is inferred from the operands. Reported where `repeated_output_index` is. |
-| `repeated_output_index` | A `faq`'s `output_idx` names one symbol more than once (§4.3.1). A symbol names one loop, so two axes would share one index. The integer literal `1` is not a symbol and may repeat. Reported by `validate()` in every binding at the containing expression field, and refused at flatten by every binding, a referenced definition's body included. |
+| `output_index_without_range` | An output index of a `faq` has no entry in `ranges` (§4.3.1). Defined in CONFORMANCE_SPEC §7.1. |
+| `repeated_output_index` | The `output_idx` of a `faq` names one symbol twice (§4.3.1). Defined in CONFORMANCE_SPEC §7.1. |
 | `operator_constraint_unknown_index_set` | A `where` `shape` constraint (§9.6.1) names an index set the consuming document's merged `index_sets` registry (§9.7.5) does not declare. Raised at rule registration in the consuming component — a loud typo failure, mirroring `operator_import_unknown_name`. A constrained rule that merely never fires is NOT an error. |
 
 **Renamed codes (esm 2.4.0).** The codes named after templates are renamed; each old code is

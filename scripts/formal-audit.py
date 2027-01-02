@@ -628,15 +628,17 @@ def run_lean_references(refs, report):
     )
     imports = sorted({module for _, module in wanted})
     lines = ["import Lean", *(f"import {module}" for module in imports), ""]
-    lines += ["open Lean in", "run_cmd do", "  let env ← getEnv"]
-    for name, module in wanted:
-        lines += [
-            f"  unless (env.getModuleIdxFor? `{name}).map (env.header.moduleNames[·]!)"
-            f" == some `{module} do",
-            f'    logError "the built {module} has no {name}"',
-            f"  if (← findDocString? env `{name}).isNone then",
-            f'    logError "{name} has no doc comment"',
-        ]
+    lines += [
+        "open Lean Elab Command in",
+        "def check (name module : Name) : CommandElabM Unit := do",
+        "  let env ← getEnv",
+        "  unless (env.getModuleIdxFor? name).map (env.header.moduleNames[·]!) == some module do",
+        '    logError m!"the built {module} has no {name}"',
+        "  if (← findDocString? env name).isNone then",
+        '    logError m!"{name} has no doc comment"',
+        "",
+        *(f"run_cmd check `{name} `{module}" for name, module in wanted),
+    ]
     proc = run_lean_file("References.lean", lines)
     if proc.returncode != 0:
         report.error("Lean references:\n" + (proc.stdout + proc.stderr).strip())

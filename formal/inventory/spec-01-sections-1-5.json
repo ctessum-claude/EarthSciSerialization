@@ -1139,7 +1139,12 @@
     {
       "id": "spec.4.8.3.sum-operands-share-unit",
       "section": "4.8.3",
-      "quote": "All operands MUST share a dimension **and a scale**; the result is that unit.",
+      "lean": [
+        "Esm.Validity.operatorUnit",
+        "Esm.Units.ScalarCheck.checkExtrema",
+        "Esm.Units.ScalarCheck.Compatible"
+      ],
+      "replaced_quote": "All operands MUST share a dimension **and a scale**; the result is that unit.",
       "class": "semantic",
       "phase": 2,
       "area": "units",
@@ -1149,7 +1154,11 @@
     {
       "id": "spec.4.8.3.pow-exponent-dimensionless",
       "section": "4.8.3",
-      "quote": "The exponent MUST be dimensionless.",
+      "lean": [
+        "Esm.Validity.checkPower",
+        "Esm.Validity.constantValue"
+      ],
+      "replaced_quote": "The exponent MUST be dimensionless.",
       "class": "semantic",
       "phase": 2,
       "area": "units",
@@ -1158,7 +1167,11 @@
     {
       "id": "spec.4.8.3.sqrt-not-transcendental",
       "section": "4.8.3",
-      "quote": "`sqrt` is NOT a transcendental and MUST NOT be given the dimensionless-argument rule",
+      "lean": [
+        "Esm.Validity.operatorUnit",
+        "Esm.Validity.strictTranscendentals"
+      ],
+      "replaced_quote": "`sqrt` is NOT a transcendental and MUST NOT be given the dimensionless-argument rule",
       "class": "semantic",
       "phase": 2,
       "area": "units",
@@ -1167,7 +1180,11 @@
     {
       "id": "spec.4.8.3.comparison-operands-share-unit",
       "section": "4.8.3",
-      "quote": "The operands whose unit is determinable MUST share a dimension and a scale, and an undeterminable operand is skipped exactly as in `+` `-`",
+      "lean": [
+        "Esm.Validity.operatorUnit",
+        "Esm.Units.ScalarCheck.checkExtrema"
+      ],
+      "replaced_quote": "The operands whose unit is determinable MUST share a dimension and a scale, and an undeterminable operand is skipped exactly as in `+` `-`",
       "class": "semantic",
       "phase": 2,
       "area": "units",
@@ -1176,7 +1193,10 @@
     {
       "id": "spec.4.8.3.concat-operands-share-unit",
       "section": "4.8.3",
-      "quote": "Its operands follow the `+` rule: every determinable operand MUST share a dimension and a scale",
+      "lean": [
+        "Esm.Validity.checkSame"
+      ],
+      "replaced_quote": "Its operands follow the `+` rule: every determinable operand MUST share a dimension and a scale",
       "class": "semantic",
       "phase": 2,
       "area": "units",
@@ -1185,7 +1205,11 @@
     {
       "id": "spec.4.8.3.makearray-values-share-unit",
       "section": "4.8.3",
-      "quote": "Its region `values` follow the `+` rule: determinable values MUST share a dimension and a scale",
+      "lean": [
+        "Esm.Validity.checkSame",
+        "Esm.Validity.UnitScope.unit"
+      ],
+      "replaced_quote": "Its region `values` follow the `+` rule: determinable values MUST share a dimension and a scale",
       "class": "semantic",
       "phase": 2,
       "area": "units",
@@ -1194,7 +1218,10 @@
     {
       "id": "spec.4.8.3.circular-trig-argument",
       "section": "4.8.3",
-      "quote": "The argument MUST be a **plane angle** (`rad`, or `deg`, which carries the `rad` dimension to the FIRST power) **or dimensionless at scale 1**. The result is dimensionless. A plane angle is admitted at **any scale**, and an implementation MUST **CONVERT** it to radians before evaluating",
+      "lean": [
+        "Esm.Validity.checkAngle"
+      ],
+      "replaced_quote": "The argument MUST be a **plane angle** (`rad`, or `deg`, which carries the `rad` dimension to the FIRST power) **or dimensionless at scale 1**. The result is dimensionless. A plane angle is admitted at **any scale**, and an implementation MUST **CONVERT** it to radians before evaluating",
       "class": "semantic",
       "phase": 2,
       "area": "units",
@@ -1203,7 +1230,11 @@
     {
       "id": "spec.4.8.3.inverse-trig-argument",
       "section": "4.8.3",
-      "quote": "The argument MUST be **dimensionless at scale 1**. The result is an **angle** (`rad`).",
+      "lean": [
+        "Esm.Units.ScalarCheck.checkPure",
+        "Esm.Validity.operatorUnit"
+      ],
+      "replaced_quote": "The argument MUST be **dimensionless at scale 1**. The result is an **angle** (`rad`).",
       "class": "semantic",
       "phase": 2,
       "area": "units",
@@ -1212,7 +1243,11 @@
     {
       "id": "spec.4.8.3.atan2-commensurate",
       "section": "4.8.3",
-      "quote": "The two operands MUST be **COMMENSURATE with each other** — same dimension and same scale, but ANY dimension, not necessarily dimensionless. The result is an **angle** (`rad`). `atan2` is the ONE inverse-trig op that does not take a dimensionless argument: it takes a *ratio not yet formed*, so `atan2(dy_m, dx_m)` is the ordinary spelling of a bearing and MUST be admitted.",
+      "lean": [
+        "Esm.Validity.checkSame",
+        "Esm.Validity.operatorUnit"
+      ],
+      "replaced_quote": "The two operands MUST be **COMMENSURATE with each other** — same dimension and same scale, but ANY dimension, not necessarily dimensionless. The result is an **angle** (`rad`). `atan2` is the ONE inverse-trig op that does not take a dimensionless argument: it takes a *ratio not yet formed*, so `atan2(dy_m, dx_m)` is the ordinary spelling of a bearing and MUST be admitted.",
       "class": "semantic",
       "phase": 2,
       "area": "units",
@@ -1221,7 +1256,11 @@
     {
       "id": "spec.4.8.3.strict-transcendental-argument",
       "section": "4.8.3",
-      "quote": "The argument MUST be **dimensionless at scale 1** — a PURE NUMBER — and the result is dimensionless. The set is EXACTLY",
+      "lean": [
+        "Esm.Validity.strictTranscendentals",
+        "Esm.Units.ScalarCheck.checkPure"
+      ],
+      "replaced_quote": "The argument MUST be **dimensionless at scale 1** — a PURE NUMBER — and the result is dimensionless. The set is EXACTLY",
       "class": "semantic",
       "phase": 2,
       "area": "units",
@@ -1239,7 +1278,10 @@
     {
       "id": "spec.4.8.3.agreement-dimension-and-scale",
       "section": "4.8.3",
-      "quote": "the two units MUST have the same dimension and the same exact scale (§4.8.1)",
+      "lean": [
+        "Esm.Units.ScalarCheck.Compatible"
+      ],
+      "replaced_quote": "the two units MUST have the same dimension and the same exact scale (§4.8.1)",
       "class": "semantic",
       "phase": 2,
       "area": "units",
@@ -1267,7 +1309,10 @@
     {
       "id": "spec.4.8.4.undeterminable-not-dimensionless",
       "section": "4.8.4",
-      "quote": "**An undeterminable dimension MUST NOT be reported as dimensionless.**",
+      "lean": [
+        "Esm.Validity.operatorUnit"
+      ],
+      "replaced_quote": "**An undeterminable dimension MUST NOT be reported as dimensionless.**",
       "class": "semantic",
       "phase": 2,
       "area": "units",
@@ -1276,7 +1321,10 @@
     {
       "id": "spec.4.8.4.unresolvable-unit-hard-error",
       "section": "4.8.4",
-      "quote": "**An incomplete registry MUST NOT be papered over by downgrading the severity.**",
+      "lean": [
+        "Esm.Validity.declaredUnitFindings"
+      ],
+      "replaced_quote": "**An incomplete registry MUST NOT be papered over by downgrading the severity.**",
       "class": "semantic",
       "phase": 2,
       "area": "units",
@@ -1285,7 +1333,11 @@
     {
       "id": "spec.4.8.6.dimensionless-literal-warning",
       "section": "4.8.6",
-      "quote": "Where the dimensionless-literal rule gives FAIL and the current rule gives PASS, a binding MUST emit `units_dimensionless_literal_mismatch` at warning severity, once per site, as a unit warning whose `path` is the site's pointer.",
+      "lean": [
+        "Esm.Validity.literalWarnings",
+        "Esm.Validity.LiteralRule"
+      ],
+      "replaced_quote": "Where the dimensionless-literal rule gives FAIL and the current rule gives PASS, a binding MUST emit `units_dimensionless_literal_mismatch` at warning severity, once per site, as a unit warning whose `path` is the site's pointer.",
       "class": "semantic",
       "phase": 2,
       "area": "units",
@@ -1294,7 +1346,10 @@
     {
       "id": "spec.4.8.6.warning-never-changes-validity",
       "section": "4.8.6",
-      "quote": "Errors and `is_valid` MUST be decided by the current rule alone",
+      "lean": [
+        "Esm.Validity.validate"
+      ],
+      "replaced_quote": "Errors and `is_valid` MUST be decided by the current rule alone",
       "class": "semantic",
       "phase": 2,
       "area": "units",
@@ -1330,7 +1385,10 @@
     {
       "id": "spec.4.9.1.1.reserved-name-recurse-subsystems",
       "section": "4.9.1.1",
-      "quote": "so its `variables` map is a declaration map like any other and a checker MUST recurse into every inline subsystem",
+      "lean": [
+        "Esm.Validity.reservedFindings"
+      ],
+      "replaced_quote": "so its `variables` map is a declaration map like any other and a checker MUST recurse into every inline subsystem",
       "class": "semantic",
       "phase": 5,
       "area": "flatten",
@@ -1357,7 +1415,11 @@
     {
       "id": "spec.4.9.1.3.walked-maps",
       "section": "4.9.1.3",
-      "quote": "A key of a map whose keys are walked by scoped references MUST NOT\ncontain `.`",
+      "lean": [
+        "Esm.Validity.walkedMaps",
+        "Esm.Validity.keyFault"
+      ],
+      "replaced_quote": "A key of a map whose keys are walked by scoped references MUST NOT\ncontain `.`",
       "class": "semantic",
       "phase": 5,
       "area": "flatten",
@@ -1375,7 +1437,10 @@
     {
       "id": "spec.4.9.1.4.refused-at-load",
       "section": "4.9.1.4",
-      "quote": "A key that appears in both MUST be refused at load",
+      "lean": [
+        "Esm.Validity.sharedKeyFindings"
+      ],
+      "replaced_quote": "A key that appears in both MUST be refused at load",
       "class": "semantic",
       "phase": 5,
       "area": "flatten",
@@ -1393,7 +1458,10 @@
     {
       "id": "spec.4.9.1.5.independent-variable-identifier",
       "section": "4.9.1.5",
-      "quote": "therefore an identifier and MUST NOT contain `.`",
+      "lean": [
+        "Esm.Validity.timeNameFindings"
+      ],
+      "replaced_quote": "therefore an identifier and MUST NOT contain `.`",
       "class": "semantic",
       "phase": 5,
       "area": "flatten",
@@ -1411,7 +1479,10 @@
     {
       "id": "spec.4.9.1.6.walked-key-nonempty",
       "section": "4.9.1.6",
-      "quote": "Such a key MUST NOT be empty",
+      "lean": [
+        "Esm.Validity.keyFault"
+      ],
+      "replaced_quote": "Such a key MUST NOT be empty",
       "class": "semantic",
       "phase": 5,
       "area": "flatten",
@@ -1442,7 +1513,11 @@
     {
       "id": "spec.4.9.5.resolve-every-expression",
       "section": "4.9.5",
-      "quote": "A checker MUST resolve the free symbols of **every** Expression in the document, wherever it appears",
+      "lean": [
+        "Esm.Validity.nameFindingsAt",
+        "Esm.Validity.Component.sites"
+      ],
+      "replaced_quote": "A checker MUST resolve the free symbols of **every** Expression in the document, wherever it appears",
       "class": "semantic",
       "phase": 5,
       "area": "flatten",
@@ -1451,7 +1526,10 @@
     {
       "id": "spec.4.9.5.forcing-must-be-declared",
       "section": "4.9.5",
-      "quote": "a forcing field delivered by the host at runtime MUST still be declared",
+      "lean": [
+        "Esm.Validity.Scope.resolves"
+      ],
+      "replaced_quote": "a forcing field delivered by the host at runtime MUST still be declared",
       "class": "semantic",
       "phase": 5,
       "area": "flatten",
@@ -1460,7 +1538,10 @@
     {
       "id": "spec.4.9.5.walk-every-child-field",
       "section": "4.9.5",
-      "quote": "**And within an Expression, the walk MUST descend every child field, not just `args`.**",
+      "lean": [
+        "Esm.Scoping.children"
+      ],
+      "replaced_quote": "**And within an Expression, the walk MUST descend every child field, not just `args`.**",
       "class": "semantic",
       "phase": 5,
       "area": "flatten",
@@ -1487,7 +1568,10 @@
     {
       "id": "spec.4.9.6.observed-cycle-rejected",
       "section": "4.9.6",
-      "quote": "Every binding MUST reject it, with diagnostic `observed_cycle`, and the diagnostic MUST **name the observeds on the cycle**.",
+      "lean": [
+        "Esm.Validity.cycleFindings"
+      ],
+      "replaced_quote": "Every binding MUST reject it, with diagnostic `observed_cycle`, and the diagnostic MUST **name the observeds on the cycle**.",
       "class": "semantic",
       "phase": 5,
       "area": "flatten",
@@ -1505,7 +1589,10 @@
     {
       "id": "spec.4.9.6.observed-cycle-deterministic",
       "section": "4.9.6",
-      "quote": "The traversal MUST be deterministic — sorted roots, sorted successors, both in Unicode code-point order as in §4.9.7 — so a binding names the same cycle on every run",
+      "lean": [
+        "Esm.Validity.cyclesOf"
+      ],
+      "replaced_quote": "The traversal MUST be deterministic — sorted roots, sorted successors, both in Unicode code-point order as in §4.9.7 — so a binding names the same cycle on every run",
       "class": "semantic",
       "phase": 5,
       "area": "flatten",
