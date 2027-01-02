@@ -338,7 +338,7 @@ end
 
 # ---- The evaluators' arms, over values of the list ----------------------------------
 
-const _LIST_TOP_KINDS = (_NK_ACCESS, _NK_CACHED, _NK_STATE, _NK_PARAM_GATHER, _NK_PARAM, _NK_TIME, _NK_STATE_GATHER, _NK_AREDUCE)
+const _LIST_TOP_KINDS = (_NK_ACCESS, _NK_CACHED, _NK_STATE, _NK_PARAM_GATHER, _NK_PARAM, _NK_TIME, _NK_STATE_GATHER, _NK_RECUR_GATHER, _NK_AREDUCE)
 const _ListCx = Union{Nothing, _ListCell}
 
 _list_reducer(op::Symbol) = op === :+ ? (+) : op === :* ? (*) : op === :max ? _esm_max :
@@ -396,6 +396,8 @@ function _list_node!(b::_ListBuild, fr::_ListFrame, nd::_Node, cx::_ListCx, memo
         return _list_gather!(b, fr, k === _NK_LIVE_GATHER, nd.payload::_ConstGatherArray, nd.children, ev)
     elseif k === _NK_STATE_GATHER
         return _list_state_gather!(b, fr, nd.payload::_StateGather, 0, nd.children, ev)
+    elseif k === _NK_RECUR_GATHER
+        return _list_self_read!(b, fr, nd.payload::_RecurGather, nd.children, ev)
     elseif k === _NK_ARG_GATHER
         return _list_arg_gather!(b, fr, nd, ev)
     elseif k === _NK_CACHED
@@ -920,7 +922,6 @@ function _list_scan!(b::_ListBuild, S::_ScanFold)
 end
 
 function _list_stage!(b::_ListBuild, scalars, kernels, scans, contractions, recurrences)
-    isempty(recurrences) || _no_list(:recurrence)
     for (slot, nd) in scalars
         b.C > 1 && b.lanemap[slot] > 0 && _no_list(:scalar_entry_of_a_lane)
         _list_store!(b, slot, 0, _list_eval!(b, b.top, nd, nothing, _NodeMap{Any}()))
@@ -931,6 +932,7 @@ function _list_stage!(b::_ListBuild, scalars, kernels, scans, contractions, recu
         g.nest === nothing && _no_list(:contraction_without_a_term)
         _list_nest!(b, g.nest::_LaneNest)
     end
+    foreach(S -> _list_recurrence!(b, S), recurrences)
     return nothing
 end
 
@@ -943,6 +945,7 @@ function _list_owned!(owned::BitSet, lv)
         g.nest === nothing && _no_list(:contraction_without_a_term)
         foreach(s -> push!(owned, s), (g.nest::_LaneNest).outs)
     end
+    foreach(S -> foreach(s -> push!(owned, s), _recurrence_slots(S)), lv.recurrences)
     return nothing
 end
 
