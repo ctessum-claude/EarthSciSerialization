@@ -139,6 +139,7 @@ const GROUPS = [
         "compiler_selection_test.jl" => :private,
         "optimization_passes_test.jl" => :private,
         "taken_branch_test.jl" => :private,
+        "lane_function_test.jl" => :private,
         "range_restricted_rhs_test.jl" => :private,
         "conformance_range_restricted_rhs_test.jl" => :fixture,
         "element_reads_test.jl" => :private,

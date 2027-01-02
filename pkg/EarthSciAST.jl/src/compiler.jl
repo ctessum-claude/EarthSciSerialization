@@ -52,6 +52,11 @@ struct CompilerPlan
     # codegen_kernel.jl), as the out-of-place form's `select` does, with the
     # same bits.
     taken_branch::Bool
+    # ---- the one function of a lane program (range/lane_function.jl) ----
+    prune_operations::Bool        # its list without known, repeated and unread operations
+    merge_references::Bool        # equal references at several places as one call
+    split_references::Bool        # what a body's calls have in common, computed once
+    lane_function::Bool           # the function in place of a section per equation
     # ---- the array cascade ----
     stencil::Bool                 # the affine stencil tier
     array_contraction::Bool

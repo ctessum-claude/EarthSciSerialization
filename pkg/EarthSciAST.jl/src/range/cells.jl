@@ -172,12 +172,18 @@ reads another cell of a state along a cell set raises `compiler_refused_rule`;
 a set that is not an index set of the program, or a state that lacks a cell
 set and that the program reads or writes rows other than zero,
 `range_box_invalid`. `inputs` names scalar parameters each cell of a call may
-have its own value of, as in [`lanes`](@ref).
+have its own value of, as in [`lanes`](@ref). Equal calls on one `op` return the
+same program: a call writes only its workspace, never the program.
 """
 Base.@nospecializeinfer function cell_program(@nospecialize(op::RhsProgram), sets; chunk::Int = _LANE_CHUNK, inputs = String[])
     S = String[String(s) for s in sets]
     isempty(S) && throw(_box_invalid("", "cell_program: at least one cell set is needed"))
     chunk > 0 || throw(_box_invalid(join(S, ", "), "cell_program: chunk must be positive"))
+    names = String[String(n) for n in inputs]
+    return _memo_get(() -> _cell_program(op, S, chunk, names), op.memo, :cells, (S, chunk, names), true)
+end
+
+Base.@nospecializeinfer function _cell_program(@nospecialize(op::RhsProgram), S::Vector{String}, chunk::Int, inputs::Vector{String})
     lp = lanes(op, :columns, S; chunk, inputs)
     whole = tile_layout(op)
     lay = lane_layout(lp)

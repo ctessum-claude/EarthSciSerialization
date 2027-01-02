@@ -112,6 +112,17 @@ _range_lane_geometry!(::_AnySpec, geo::Vector{Int}, entries) = nothing
 # A section with fixed bounds can still evaluate these output slots.
 _range_lane_padding!(::_AnySpec, slots) = nothing
 
+# A whole-array contraction's nest before emission, kept for the operation list
+# of a lane program (range/lane_list.jl).
+_range_nest(::_AnySpec, refs, los, steps, lens, outs, body, fold) = nothing
+
+# The one generated function of a lane program (range/lane_function.jl), made
+# from the build's fill levels and compiled state equations, or `nothing`: every
+# other build, and a program it does not serve, runs its sections.
+_range_lane_function(::_AnySpec, levels, state_eqs, n_states::Int) = nothing
+# Runs it: whether a lane took an out-of-range read, which the sections report.
+function _run_lane_function end
+
 # The view the affine tier lowers one `faq` equation through so that a tile's
 # kernels come out with the whole-domain structure every sharing tile emits
 # (`_RangeAffineView`), with the equation's whole-domain ranges, or `nothing`.
@@ -128,18 +139,21 @@ _range_affine_view(::_AnySpec, var, clipped, var_map, array_var_info, xeq) = not
 # cell of a whole-domain box (the affine tier lowers a sharing tile over the
 # whole-domain boxes). The program's own build records those answers here and
 # every re-lowering of it reads them; the affine tier's box answers are also
-# recorded by the tile that first needs one. Restrictions of one program may
-# build on several threads at once, hence the lock.
+# recorded by the tile that first needs one. A cell program is a value no call
+# writes to (its workspaces hold what calls write), so equal calls of
+# `cell_program` on one program return the first one's. Restrictions of one
+# program may build on several threads at once, hence the lock.
 struct _ProgramMemo
     lock::ReentrantLock
     arrays::IdDict{Any, Any}             # const data → its Float64 array
     flats::IdDict{Any, Vector{Float64}}  # a const array → its flat copy
     inline::Dict{Any, Any}               # a shaped parameter's broadcast value
     verdicts::Dict{Any, Any}             # an affine-tier box check → its answer
+    cells::Dict{Any, Any}                # a `cell_program` call's arguments → its program
 end
 _ProgramMemo() = _ProgramMemo(
     ReentrantLock(), IdDict{Any, Any}(),
-    IdDict{Any, Vector{Float64}}(), Dict{Any, Any}(), Dict{Any, Any}()
+    IdDict{Any, Vector{Float64}}(), Dict{Any, Any}(), Dict{Any, Any}(), Dict{Any, Any}()
 )
 
 # The memo this build reads (`nothing` for none), and whether it is the

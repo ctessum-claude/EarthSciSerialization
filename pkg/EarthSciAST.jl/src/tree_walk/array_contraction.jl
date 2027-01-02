@@ -67,13 +67,18 @@ struct _ArrayContraction{F, TB, M}
     # nest's whole fold, per-entry columns included, so a contraction that
     # outlived the build with it would keep a second copy of its table.
     remit::Union{Nothing, Tuple{Vector{Int}, Function}}
+    # The nest as it was before emission, in the build of a lane program
+    # (`_range_nest`, range_hooks.jl), for the program's list of operations;
+    # `nothing` in any other build and, for the reason above, on every
+    # contraction a section holds.
+    nest::Any
 end
-_ArrayContraction(f, tabs, tcache::_SecTCache, mask = nothing) =
-    _ArrayContraction(f, tabs, tcache, mask, nothing)
+_ArrayContraction(f, tabs, tcache::_SecTCache, mask = nothing, nest = nothing) =
+    _ArrayContraction(f, tabs, tcache, mask, nothing, nest)
 _with_remit(g::_ArrayContraction, outs::Vector{Int}, emit) =
-    _ArrayContraction(g.f, g.tabs, g.tcache, g.mask, (outs, emit))
-_ac_drop_remit(g::_ArrayContraction) = g.remit === nothing ? g :
-    _ArrayContraction(g.f, g.tabs, g.tcache, g.mask, nothing)
+    _ArrayContraction(g.f, g.tabs, g.tcache, g.mask, (outs, emit), g.nest)
+_ac_drop_remit(g::_ArrayContraction) = g.remit === nothing && g.nest === nothing ? g :
+    _ArrayContraction(g.f, g.tabs, g.tcache, g.mask, nothing, nothing)
 
 # A TABLE fold whose term is `ifelse(gate, term, 0)` under `+`, with a gate
 # that reads only build constants and parameters (the regrid's `A_ij > atol`
@@ -1709,7 +1714,7 @@ function _try_codegen_array_contraction(
     return _ArrayContraction(
         f, tabpack,
         _SecTCache(length(outs), true, _ac_work(length(outs), fold, body)),
-        mask
+        mask, _range_nest(_range_spec_now(), refs, los, steps, lens, outs, body, fold)
     )
 end
 

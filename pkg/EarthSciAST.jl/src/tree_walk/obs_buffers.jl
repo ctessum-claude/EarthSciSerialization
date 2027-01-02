@@ -280,6 +280,9 @@ end
     s.llalt = _lane_epoch_value(s)
     return nothing
 end
+# The Float64 lane tier no longer holds: a call passed over it
+# (`_run_whole!`, rhs_assembly.jl).
+@inline _obsext_drop_lane!(s::_ObsExtVec) = (s.lp64 = _CSE_INVALID; nothing)
 
 # The time tier's test and mark, with `_cse_t_stale` / `_cse_mark_t!`'s rules:
 # `t` by egal (the Float64 buffer stamps only a Float64 `t`, the other only an

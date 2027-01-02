@@ -122,6 +122,30 @@ const _PASSES = (
             "over per-lane tables",
         :oop_merge
     ),
+    PassInfo(
+        "operation_pruning", :backend, _IN_PLACE, true, :nan_payload,
+        "the operations of one lane of a lane program are listed without those whose " *
+            "operands are known, those repeated on the same operands and those no result reads",
+        :prune_operations
+    ),
+    PassInfo(
+        "equal_references", :backend, _IN_PLACE, true, :nothing,
+        "in that list, references written at several places to one template with equal " *
+            "arguments become one call",
+        :merge_references
+    ),
+    PassInfo(
+        "reference_common_part", :backend, _IN_PLACE, true, :nothing,
+        "in that list, what a template's calls compute from the arguments they have in " *
+            "common becomes a function of its own, called once",
+        :split_references
+    ),
+    PassInfo(
+        "lane_function", :backend, _IN_PLACE, true, :nan_payload,
+        "a lane program whose list is short enough runs as one function over its lanes, " *
+            "several at a time, in place of a loop per equation",
+        :lane_function
+    ),
 )
 
 """
@@ -144,7 +168,8 @@ for a document pass), `ran` (whether it ran; a pass that ran may have found
 nothing to do) and `fired` (how often it changed something, in the pass's own
 unit: models rewritten, powers rewritten, simplification rules applied,
 sub-trees merged, folds emitted, conditionals emitted to evaluate only their
-taken operand, prelude values tiered or shared, kernels merged away).
+taken operand, prelude values tiered or shared, kernels merged away, operations
+left out, references merged, bodies split, programs run as one function).
 """
 struct PassRecord
     name::String
@@ -287,10 +312,13 @@ end
 
 # The backend-pass records of a finished build: every backend pass of the
 # backend `rec.plan` names, with whether it ran and how often it fired.
-# `count_fold`, `interning` and `taken_branch` are consulted by every build
-# whose plan has them on, so their plan field says whether they ran; the others
-# note themselves where they act.
-const _PASSES_CONSULTED_ALWAYS = ("count_fold", "interning", "taken_branch")
+# The passes named here are consulted by every build whose plan has them on (the
+# last four find nothing to do outside a lane program), so their plan field says
+# whether they ran; the others note themselves where they act.
+const _PASSES_CONSULTED_ALWAYS = (
+    "count_fold", "interning", "taken_branch", "operation_pruning", "equal_references",
+    "reference_common_part", "lane_function",
+)
 
 function _backend_pass_records(rec)
     backend = rec.plan.name

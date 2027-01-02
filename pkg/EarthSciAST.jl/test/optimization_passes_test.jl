@@ -110,7 +110,7 @@ const _OP_BACKEND = [p.name for p in optimization_passes() if p.level === :backe
         for p in ps
             @test p.level in (:document, :backend)
             if p.level === :backend
-                @test p.may_change === :nothing
+                @test p.may_change in (:nothing, :nan_payload)
                 @test !isempty(p.backends)
                 @test all(b -> b in (:native, :xla), p.backends)
             else

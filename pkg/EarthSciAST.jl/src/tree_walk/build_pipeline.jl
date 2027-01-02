@@ -858,7 +858,7 @@ function _build_compile_evaluator(
             _forcing_buffer_container(pgather)
     end
     f! = _assemble_rhs(
-        form, rhs, sealed, state_eqs, pgather, n_states, n_total, forcing_epoch,
+        form, rhs, sealed, levels, state_eqs, pgather, n_states, n_total, forcing_epoch,
         discrete_refill
     )
     if products !== nothing
@@ -1216,11 +1216,11 @@ end
 # when nothing is materialized), and the discrete caches are brought up to the
 # call's `p` first (`_DiscreteRefill`, absent without a cache).
 function _assemble_rhs(
-        ::_InPlace, @nospecialize(rhs), sealed::_SealedFills, state_eqs::_CompiledEquations,
-        pgather, n_states::Int, n_total::Int, forcing_epoch::_ForcingEpoch,
-        discrete_refill
+        ::_InPlace, @nospecialize(rhs), sealed::_SealedFills, levels::Vector{_LevelParts},
+        state_eqs::_CompiledEquations, pgather, n_states::Int, n_total::Int,
+        forcing_epoch::_ForcingEpoch, discrete_refill
     )
-    return _make_rhs(
+    f! = _make_rhs(
         rhs.rhs_list, rhs.prelude, rhs.cache, sealed.acc_kernels,
         rhs.const_slots, rhs.time_slots, rhs.dyn_slots, sealed.scan_folds,
         _make_contraction_section(state_eqs.contractions),
@@ -1233,13 +1233,15 @@ function _assemble_rhs(
         ),
         discrete_refill
     )
+    whole = _range_lane_function(_range_spec_now(), levels, state_eqs, n_states)
+    return whole === nothing ? f! : _Rhs(f!.state, f!.observed, f!.refill, whole)
 end
 
 # The out-of-place product: the compiled IR, with `pgather` (the
 # `param_arrays` buffers and the discrete caches) so its live buffers are
 # arguments of the compiled program (`_OopRHS`).
 _assemble_rhs(
-    ::_OutOfPlace, rhs, sealed::_SealedFills, state_eqs::_CompiledEquations,
+    ::_OutOfPlace, rhs, sealed::_SealedFills, levels, state_eqs::_CompiledEquations,
     pgather, n_states::Int, n_total::Int, forcing_epoch::_ForcingEpoch, discrete_refill
 ) = _make_rhs_oop(
     rhs.rhs_list, rhs.prelude, sealed.acc_kernels, n_states, pgather,

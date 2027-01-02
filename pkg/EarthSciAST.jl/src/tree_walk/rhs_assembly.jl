@@ -246,23 +246,75 @@ end
 # ---- The right-hand side ----------------------------------------------------
 # `refill` brings the discrete caches up to the call's `p` first
 # (`_DiscreteRefill`, obs_buffers.jl) — under a `p` of dual numbers, their
-# shadows of its value type — or is `nothing`.
-struct _Rhs{ST, O, D} <: Function
+# shadows of its value type — or is `nothing`. `whole` is the one function a lane
+# program may have for its lane levels, `levels` and `state` together
+# (range/lane_function.jl), or `nothing`. It serves Float64 calls; when it finds
+# that a lane takes an out-of-range read, the sections run the call and raise.
+struct _Rhs{ST, O, D, W} <: Function
     state::ST
     observed::O
     refill::D
+    whole::W
 
     # Compiled once, not once per type of its stages.
     Base.@nospecializeinfer _Rhs(
-        @nospecialize(state), @nospecialize(observed), @nospecialize(refill)
-    ) =
-        new{typeof(state), typeof(observed), typeof(refill)}(state, observed, refill)
+        @nospecialize(state), @nospecialize(observed), @nospecialize(refill),
+        @nospecialize(whole) = nothing
+    ) = new{typeof(state), typeof(observed), typeof(refill), typeof(whole)}(
+        state, observed, refill, whole
+    )
 end
 
 function (f::_Rhs)(du, u, p, t)
     T = _rhs_value_type(u, p, t)
     f.refill === nothing || f.refill(p, T)
     _reject_float32_state(u)
+    if f.whole !== nothing && T === Float64
+        _run_whole!(f, du, u, p, t) && return nothing
+        # The sections are compiled here, by the first call that needs them.
+        _dynamic(_run_sections!, f, du, u, p, t, T)
+    else
+        _run_sections!(f, du, u, p, t, T)
+    end
+    return nothing
+end
+
+# One Float64 call by the one function, behind the tiers kept between calls:
+# `false` when the sections have to run it.
+function _run_whole!(f::_Rhs, du, u, p, t)
+    obs = f.observed
+    obs === nothing && return !_run_lane_function(f.whole, du, u, du, p, t)
+    ext = obs.ext
+    if !(isempty(obs.const_levels) && isempty(obs.forcing_levels) && isempty(obs.time_levels))
+        o = ext.f64
+        uv = _ObsSplitVec(u, o, obs.n_states, nothing)
+        duv = _ObsSplitVec(du, o, obs.n_states)
+        if !isempty(obs.const_levels) && _obsext_const_stale(ext, Float64, p)
+            _fill_obs_levels!(obs.const_levels, duv, uv, p, t, Float64)
+            _obsext_mark_const!(ext, Float64, p)
+        end
+        if !isempty(obs.forcing_levels) || !isempty(obs.time_levels)
+            tstale = _obsext_t_stale(ext, Float64, p, t)
+            obs.loads === nothing || _run_live_loads!(obs.loads, ext)
+            if !isempty(obs.forcing_levels) && (
+                    _obsext_forcing_stale(ext, Float64, p) || (tstale && !ext.epoch.announced)
+                )
+                _fill_obs_levels!(obs.forcing_levels, duv, uv, p, t, Float64)
+                _obsext_mark_forcing!(ext, Float64, p)
+            end
+            if tstale
+                _fill_obs_levels!(obs.time_levels, duv, uv, p, t, Float64)
+                _obsext_mark_t!(ext, Float64, p, t)
+            end
+        end
+    end
+    # The function computes the lane tier's values itself and keeps none, and the
+    # marks above may hide from a later call of the sections that they moved.
+    isempty(obs.lane_levels) || _obsext_drop_lane!(ext)
+    return !_run_lane_function(f.whole, du, u, ext.f64, p, t)
+end
+
+function _run_sections!(f::_Rhs, du, u, p, t, ::Type{T}) where {T}
     obs = f.observed
     if obs === nothing
         _run_stage!(f.state, du, u, p, t, T)

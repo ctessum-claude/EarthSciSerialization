@@ -200,6 +200,27 @@ when it ran in any of them, with the firings summed.
 | `time_cadence_tier` | `tcadence` | prelude values computed once per time |
 | `cross_kernel_sharing` | `xcse` | prelude values shared across kernels |
 | `class_merge` | `oop_merge` | kernels merged away |
+| `operation_pruning` | `prune_operations` | operations left out of a lane program's list |
+| `equal_references` | `merge_references` | references to one template, written at several places, made one call |
+| `reference_common_part` | `split_references` | templates whose calls' common part became a function of its own |
+| `lane_function` | `lane_function` | lane programs run as one function |
+
+The last four act on a lane program (`lanes`, `cell_program`) only. The build
+lists the operations of one lane by evaluating its own kernels, folds and
+nests. A template reference stays one entry of the list, and its body is a
+function that is called. The first three passes shorten that list and name no
+loop order, so another backend's emitter can take the shorter list as it is.
+`lane_function` is the processor's emitter: one generated function, lanes
+outermost and four at a time. It serves programs of at most 15,000 operations
+after the other passes, each body counted once. A longer list, one of more than
+100,000 entries before them, or one with a form the list does not hold, keeps
+the sections. The list also holds a flag
+per lane for an out-of-range read of a const array. When a lane sets it, the
+sections run that call and raise (esm-spec §4.3.3).
+
+Two of the four may change the sign and payload of a NaN
+(`operation_pruning`, `lane_function`), because an addition of two NaNs keeps
+the first operand's and a compiler may exchange the operands.
 
 A switch turns the plan field off for the build. A switch never turns a field
 on that the compiler's plan has off, so `:interpreter` stays the reference.
