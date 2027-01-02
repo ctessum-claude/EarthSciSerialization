@@ -4,8 +4,8 @@
 use super::decided_tests::{ROWS, cell, choose, is, lane, model, short_table, with_short_set};
 use super::ir::{Instr, TapeProgram};
 use super::test_support::{
-    AbOptions, Scratches, ab_harness, apply, compile, count_where, d_eq_over, faq, idx, minus,
-    no_params, op, plus, superop_cfg,
+    AbOptions, Scratches, ab_harness, apply, compile, count_where, d_eq_over, faq, fast_dy, idx,
+    minus, no_params, op, plus, scratch_with, superop_cfg,
 };
 use super::unread::{lane_form, operations_run};
 use crate::passes::PassSwitches;
@@ -26,7 +26,7 @@ fn switched(on: bool) -> PassSwitches {
 
 /// The program of `compiled`, its observeds asked for by nobody, and how many
 /// instructions leave rows out.
-fn build(compiled: &ArrayCompiled) -> (TapeProgram, u64) {
+pub(super) fn build(compiled: &ArrayCompiled) -> (TapeProgram, u64) {
     let all = || compiled.build_tape_opts(&HashSet::new(), Some(superop_cfg()));
     let (prog, report) = lane_form::with(all);
     let fired = (report.passes.iter()).find(|r| r.name == "unread_rows");
@@ -210,9 +210,13 @@ fn a_fault_in_a_row_nothing_reads_is_raised() {
         let doc = model(40, vars, eqs, two_rows(cell("mid"), cell("c")), lane("b"));
         let mut compiled = compile(with_short_set(doc));
         compiled.passes = switched(on);
+        let (prog, fired) = build(&compiled);
+        assert_eq!(fired > 0, on);
+        let mut scratch = scratch_with(&compiled, prog);
+        let params = compiled.debug_resolve_params(&HashMap::new());
         take_const_array_oob();
         let state = vec![1.0; compiled.state_variable_names().len()];
-        let _ = compiled.debug_eval_rhs(&state, 0.0, &HashMap::new());
+        let _ = fast_dy(&compiled, &mut scratch, &state, 0.0, &params);
         let got = take_const_array_oob();
         let code = "E_TREEWALK_CONSTARRAY_OOB";
         assert!(got.as_ref().is_some_and(|m| m.contains(code)), "{got:?}");

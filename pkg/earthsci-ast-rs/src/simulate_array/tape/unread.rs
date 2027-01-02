@@ -45,7 +45,7 @@ const MAX_ROWS: usize = 1024;
 const MAX_GATHERED: usize = 1 << 16;
 
 /// The rows of one value that are read, or all of it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Need {
     Rows(Vec<bool>),
     Whole,
@@ -117,11 +117,15 @@ fn quiet(op: &MicroOp) -> bool {
     }
 }
 
+// The root program keeps all shared function bodies alive for the entire walk.
+type CallReads = FxHashMap<(*const TapeProgram, Need), Vec<Need>>;
+
 /// What a walk found of one program.
 struct Reads {
     slots: Vec<Need>,
     /// Of each state variable; in a function, its array arguments.
     states: Vec<Need>,
+    all_states: bool,
     /// Per group that may leave something out, what it then runs.
     groups: Vec<(u32, RowLists)>,
     /// Per sum over a table that may leave rows out, the rows read.
@@ -131,7 +135,12 @@ struct Reads {
 impl Reads {
     /// Walk `prog` backwards. `result` is what its caller reads of a
     /// function's result, `not_run` the rows' lists of groups that run their box.
-    fn walk(prog: &TapeProgram, not_run: &NotRun, result: Option<&Need>) -> Reads {
+    fn walk(
+        prog: &TapeProgram,
+        not_run: &NotRun,
+        result: Option<&Need>,
+        calls: &mut CallReads,
+    ) -> Reads {
         let mut r = Reads {
             slots: (prog.tables.slots.iter())
                 .map(|s| {
@@ -147,6 +156,7 @@ impl Reads {
                 .iter()
                 .map(|s| Need::none(&s.shape))
                 .collect(),
+            all_states: false,
             groups: Vec::new(),
             sums: Vec::new(),
         };
@@ -188,7 +198,7 @@ impl Reads {
                 Instr::Call { call, out } if plain => {
                     let call = &prog.tables.calls[*call as usize];
                     let need = r.slots[*out as usize].clone();
-                    r.call(prog, call, *out, &need);
+                    r.call(prog, call, *out, need, calls);
                 }
                 // An export is counted above.
                 Instr::Export { .. } => {}
@@ -249,12 +259,19 @@ impl Reads {
                 let inputs = fs.inputs.iter().map(|i| &i.src);
                 pre.chain(inputs).for_each(|s| self.all_of(s));
             }
+            Instr::DyWrite { write } => {
+                let slot = prog.tables.dy_writes[*write as usize].slot;
+                self.slots[slot as usize] = Need::Whole;
+            }
             // Any state may be among them.
             _ => {
                 ins.for_each_read(&prog.slot_tables(), |s| {
                     self.slots[s as usize] = Need::Whole;
                 });
-                self.states.fill(Need::Whole);
+                if !self.all_states {
+                    self.states.fill(Need::Whole);
+                    self.all_states = true;
+                }
             }
         }
     }
@@ -326,7 +343,14 @@ impl Reads {
     }
 
     /// A reference whose result is read at the rows `need`.
-    fn call(&mut self, prog: &TapeProgram, call: &CallSpec, out: SlotId, need: &Need) {
+    fn call(
+        &mut self,
+        prog: &TapeProgram,
+        call: &CallSpec,
+        out: SlotId,
+        need: Need,
+        calls: &mut CallReads,
+    ) {
         for o in &call.scalars {
             self.operand(o);
         }
@@ -335,9 +359,16 @@ impl Reads {
         let of_function = (need.part().is_some() && func.exports.len() == 1)
             .then(|| &func.tables.slots[func.exports[0].1 as usize].shape)
             .filter(|s| *s == shape)
-            .map(|_| Reads::walk(func, &NotRun::default(), Some(need)).states);
+            .map(|_| {
+                let key = (std::sync::Arc::as_ptr(func), need);
+                if calls.contains_key(&key) {
+                    return &calls[&key];
+                }
+                let reads = Reads::walk(func, &NotRun::default(), Some(&key.1), calls);
+                &*calls.entry(key).or_insert(reads.states)
+            });
         for (k, src) in call.arrays.iter().enumerate() {
-            let read = of_function.as_ref().and_then(|s| s.get(k));
+            let read = of_function.and_then(|s| s.get(k));
             let Some(Need::Rows(read)) = read else {
                 self.all_of(src);
                 continue;
@@ -556,7 +587,7 @@ pub(super) fn leave_out_unread(prog: &mut TapeProgram, not_run: &NotRun) -> usiz
     if prog.is_function || crate::precision::is_f32() {
         return 0;
     }
-    let Reads { groups, sums, .. } = Reads::walk(prog, not_run, None);
+    let Reads { groups, sums, .. } = Reads::walk(prog, not_run, None, &mut CallReads::default());
     let mut n = 0;
     for (spec, rows) in groups {
         let fs = &mut prog.fused[spec as usize];
@@ -609,6 +640,7 @@ pub(super) fn gather_rows(
         let mut r = Reads {
             slots: vec![Need::none(src)],
             states: Vec::new(),
+            all_states: false,
             groups: Vec::new(),
             sums: Vec::new(),
         };
@@ -645,4 +677,60 @@ pub(super) mod lane_form {
     pub(super) fn on() -> bool {
         ON.get()
     }
+}
+
+#[test]
+fn derivative_write_reads_only_its_slot() {
+    use super::test_support::compile;
+    use super::unread_tests::{build, chain};
+
+    let (prog, _) = build(&compile(chain(40)));
+    let mut reads = Reads::walk(&prog, &NotRun::default(), None, &mut CallReads::default());
+    let empty = Need::Rows(vec![false]);
+    reads.states.fill(empty.clone());
+    reads.all_states = false;
+    let slot = prog.tables.dy_writes[0].slot as usize;
+    reads.slots[slot] = empty.clone();
+    reads.whole(&prog, &Instr::DyWrite { write: 0 });
+    assert_eq!(reads.slots[slot], Need::Whole);
+    assert!(reads.states.iter().all(|n| n == &empty));
+}
+
+#[test]
+fn repeated_calls_reuse_argument_reads() {
+    use super::decided_tests::{cell, choose, is, lane, model};
+    use super::test_support::{apply, compile, op};
+    use super::unread_tests::build;
+    use serde_json::json;
+
+    let call = apply("root", json!({"x": cell("c")}));
+    let mut doc = model(
+        40,
+        json!({}),
+        vec![],
+        choose(is(2), call, cell("c")),
+        lane("b"),
+    );
+    doc["models"]["M"]["operators"] = json!({"root": {"params": ["x"],
+        "body": op("sqrt", vec![json!("x")])}});
+    let (prog, _) = build(&compile(doc));
+    let mut calls = CallReads::default();
+    let mut reads = Reads::walk(&prog, &NotRun::default(), None, &mut CallReads::default());
+    let (call, out) = prog
+        .instrs
+        .iter()
+        .find_map(|ins| match ins {
+            Instr::Call { call, out } => Some((&prog.tables.calls[*call as usize], *out)),
+            _ => None,
+        })
+        .unwrap();
+    let need = Need::none(&prog.tables.slots[out as usize].shape);
+    let mut walk = |calls: &mut CallReads| {
+        reads.call(&prog, call, out, need.clone(), calls);
+        assert_eq!(calls.len(), 1);
+        let args = calls.values().next().unwrap();
+        assert!(!args.is_empty());
+        args.as_ptr()
+    };
+    assert_eq!(walk(&mut calls), walk(&mut calls));
 }
